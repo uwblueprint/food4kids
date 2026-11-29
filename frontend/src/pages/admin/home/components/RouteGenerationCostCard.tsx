@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 const COST_VIEWS = [
   { id: 'all_time_cost', label: 'All Time' },
   { id: 'year_to_date_cost', label: 'Year to Date' },
+  // The monthly meter compares spend before credits against the allowance.
   { id: 'gross_cost', label: 'Month to Date' },
 ] as const;
 
@@ -37,7 +38,9 @@ export function RouteGenerationCostCard() {
   const [view, setView] =
     useState<(typeof COST_VIEWS)[number]['id']>('year_to_date_cost');
   const [menuOpen, setMenuOpen] = useState(false);
-  const { data, isPending, isError, refetch, isFetching } = useBillingCosts();
+  const { data, isPending, isError, refetch, isFetching } = useBillingCosts(
+    view === 'all_time_cost'
+  );
   const today = new Date().toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -46,7 +49,7 @@ export function RouteGenerationCostCard() {
 
   const activeLabel = COST_VIEWS.find(({ id }) => id === view)?.label;
   const monthly = view === 'gross_cost';
-  const currency = data?.currency || (monthly ? 'CAD' : '');
+  const currency = data?.currency ?? '';
   const allowance = data?.monthly_credit_allowance ?? 0;
   const showAllowance = monthly && allowance > 0;
   const grossCost = data?.gross_cost ?? 0;
@@ -154,7 +157,8 @@ export function RouteGenerationCostCard() {
       ) : showAllowance ? (
         <div className="flex flex-col gap-1 text-right">
           <p className="text-grey-500 text-xl font-medium">
-            {formatCost(grossCost, currency)} / {allowance.toFixed(2)}
+            {formatCost(grossCost, currency)} /{' '}
+            {formatCost(allowance, currency)}
           </p>
           <Progress
             aria-label="Monthly free credits used"

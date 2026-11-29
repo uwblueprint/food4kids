@@ -76,6 +76,7 @@ import type {
   GetAnnouncementsData,
   GetAnnouncementsResponses,
   GetBillingCostsData,
+  GetBillingCostsErrors,
   GetBillingCostsResponses,
   GetDriverData,
   GetDriverErrors,
@@ -574,7 +575,7 @@ export const validateResetToken = <ThrowOnError extends boolean = false>(
 /**
  * Get Billing Costs
  *
- * Return monthly invoice, year-to-date, and all-time spend for the project.
+ * Return monthly invoice and year-to-date spend, with optional all-time spend.
  *
  * Figures come from the Cloud Billing export and typically lag by several
  * hours — see ``data_as_of``. Responses are cached for
@@ -585,7 +586,7 @@ export const getBillingCosts = <ThrowOnError extends boolean = false>(
 ) =>
   (options?.client ?? client).get<
     GetBillingCostsResponses,
-    unknown,
+    GetBillingCostsErrors,
     ThrowOnError
   >({
     responseType: 'json',

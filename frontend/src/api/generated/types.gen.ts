@@ -3440,9 +3440,24 @@ export type ValidateResetTokenResponse =
 export type GetBillingCostsData = {
   body?: never;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Include History
+     */
+    include_history?: boolean;
+  };
   url: '/api/billing/costs';
 };
+
+export type GetBillingCostsErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetBillingCostsError =
+  GetBillingCostsErrors[keyof GetBillingCostsErrors];
 
 export type GetBillingCostsResponses = {
   /**

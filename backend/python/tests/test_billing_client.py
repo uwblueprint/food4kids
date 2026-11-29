@@ -479,6 +479,26 @@ class TestQueryCost:
         assert "_PARTITIONTIME" not in fake.queries[0]
         assert cost.all_time_cost == 480.0
 
+    @pytest.mark.parametrize("history_first", [False, True])
+    def test_history_and_scoped_costs_are_cached_separately(
+        self,
+        configured: BillingClient,
+        fake_bq: tuple[_FakeBQClient, list[int]],
+        monkeypatch: pytest.MonkeyPatch,
+        history_first: bool,
+    ) -> None:
+        monkeypatch.setattr(settings, "billing_cache_ttl_seconds", 300)
+        now = datetime(2026, 7, 29)
+        fake, _ = fake_bq
+
+        for include_history in (history_first, not history_first) * 2:
+            cost = configured.fetch_month_to_date_cost(
+                now, include_history=include_history
+            )
+            assert cost.all_time_cost == (480.0 if include_history else None)
+
+        assert len(fake.queries) == 2
+
     def test_query_caps_bytes_billed(
         self,
         configured: BillingClient,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -9,7 +10,6 @@ from app.utilities.billing_client import BillingError
 from app.utilities.datetime_utils import now_local
 
 if TYPE_CHECKING:
-    import logging
     from datetime import datetime
 
     from app.utilities.billing_client import BillingClient, BudgetInfo, CostInfo
@@ -38,6 +38,23 @@ class BillingSummary:
     year_to_date_cost: float = 0.0
     all_time_cost: float | None = None
 
+    @property
+    def monthly_credit_allowance(self) -> float | None:
+        credit_usd = settings.google_maps_monthly_credit_usd
+        if credit_usd <= 0:
+            return None
+
+        currency = self.currency or self.budget_currency
+        rate = 1.0 if currency == "USD" else self.usd_conversion_rate
+        if rate is None or rate <= 0:
+            logging.getLogger(__name__).warning(
+                "Monthly billing credit allowance unavailable without a USD conversion rate for %s",
+                currency,
+            )
+            return None
+
+        return credit_usd * rate
+
 
 class BillingService:
     """Assembles the billing summary from the Cloud Billing budget and cost export."""
@@ -49,7 +66,7 @@ class BillingService:
     async def get_month_to_date_summary(
         self, *, include_history: bool = False
     ) -> BillingSummary:
-        """Fetch budget and month-to-date spend for the configured project.
+        """Fetch the project budget and current spend, optionally including all-time spend.
 
         Both may be served from ``BillingClient``'s short-lived cache; on a miss
         they run concurrently, since neither lookup feeds the other and each

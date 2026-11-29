@@ -66,6 +66,24 @@ class TestMonthToDateSummary:
         assert summary.budget_scope == "project"
         assert summary.data_as_of == datetime(2026, 7, 29, 15, 0)
 
+    @pytest.mark.parametrize(
+        "currency, rate, expected",
+        [("USD", None, 50.0), ("CAD", 1.37, 68.5), ("EUR", None, None)],
+    )
+    async def test_monthly_credit_allowance_uses_billing_currency(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        currency: str,
+        rate: float | None,
+        expected: float | None,
+    ) -> None:
+        monkeypatch.setattr(settings, "google_maps_monthly_credit_usd", 50.0)
+        summary = await _service().get_month_to_date_summary()
+        summary.currency = currency
+        summary.usd_conversion_rate = rate
+
+        assert summary.monthly_credit_allowance == expected
+
     async def test_invoice_month_is_formatted_for_display(self) -> None:
         summary = await _service().get_month_to_date_summary()
 
@@ -89,13 +107,18 @@ class TestBudgetDegradation:
         assert summary.budget_scope is None
         assert summary.budget_currency is None
 
-    async def test_historical_failure_preserves_monthly_and_yearly_costs(self) -> None:
+    @pytest.mark.parametrize(
+        "error", [BillingError("historical scan rejected"), TimeoutError()]
+    )
+    async def test_historical_failure_preserves_monthly_and_yearly_costs(
+        self, error: Exception
+    ) -> None:
         class _HistoryUnavailable(_FakeBillingClient):
             def fetch_month_to_date_cost(
                 self, now: datetime, *, include_history: bool = False
             ) -> CostInfo:
                 if include_history:
-                    raise BillingError("historical scan exceeds the bytes-billed cap")
+                    raise error
                 return super().fetch_month_to_date_cost(now)
 
         import logging

@@ -67,14 +67,19 @@ function respond(data: BillingCostsResponse) {
 
 describe('Route generation cost integration', () => {
   it('requests the billing endpoint and displays yearly rather than monthly spend', async () => {
-    let url: string | undefined;
+    const urls: string[] = [];
     let authorization: unknown;
     useAuthStore.setState({ accessToken: 'test-admin-token' });
     axiosClient.defaults.adapter = async (config) => {
-      url = config.url;
+      urls.push(config.url ?? '');
       authorization = config.headers.get('Authorization');
       return {
-        data: costs,
+        data: {
+          ...costs,
+          all_time_cost: config.url?.includes('include_history=true')
+            ? costs.all_time_cost
+            : null,
+        },
         status: 200,
         statusText: 'OK',
         headers: {},
@@ -84,7 +89,7 @@ describe('Route generation cost integration', () => {
     renderCard();
 
     expect(await screen.findByText(/CAD\s+123\.45/)).toBeDefined();
-    expect(url).toMatch(/\/api\/billing\/costs$/);
+    expect(urls).toEqual([expect.stringMatching(/\/api\/billing\/costs$/)]);
     expect(authorization).toBe('Bearer test-admin-token');
     expect(
       screen.getByText(
@@ -96,6 +101,13 @@ describe('Route generation cost integration', () => {
       )
     ).toBeDefined();
     expect(screen.queryByText(/CAD\s+5\.00/)).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /change route generation cost view/i })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'All Time' }));
+    expect(await screen.findByText(/CAD\s+456\.78/)).toBeDefined();
+    expect(urls[1]).toMatch(/\/api\/billing\/costs\?include_history=true$/);
   });
 
   it.each([
@@ -122,7 +134,7 @@ describe('Route generation cost integration', () => {
       expect(meter.getAttribute('aria-valuenow')).toBe(String(fill));
       expect(meter.className.includes(':bg-red')).toBe(exhausted);
       expect(
-        screen.getByText(`CAD ${grossCost.toFixed(2)} / 30.00`)
+        screen.getByText(`CAD ${grossCost.toFixed(2)} / CAD 30.00`)
       ).toBeDefined();
       expect(screen.getByText('Resets on Nov 1, 2026')).toBeDefined();
 
@@ -136,6 +148,20 @@ describe('Route generation cost integration', () => {
       expect(screen.queryByRole('progressbar')).toBeNull();
     }
   );
+
+  it('shows an unavailable state when the history query returns no all-time cost', async () => {
+    respond({ ...costs, all_time_cost: null });
+    renderCard();
+    expect(await screen.findByText(/CAD\s+123\.45/)).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /change route generation cost view/i })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'All Time' }));
+
+    expect(await screen.findByText('Cost unavailable.')).toBeDefined();
+    expect(screen.queryByText(/CAD\s+123\.45/)).toBeNull();
+  });
 
   it('renders zero without crashing when the export has no currency or usage', async () => {
     respond({ ...costs, currency: '', year_to_date_cost: 0, data_as_of: null });

@@ -31,8 +31,9 @@ if TYPE_CHECKING:
 
 SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
 
-# The export is partitioned on ingestion time, which can differ from usage time.
-# Scanning from before the year starts preserves the boundary for scoped queries.
+# The export table is partitioned on _PARTITIONTIME, which can lag a row's usage
+# time. Floor the partition scan this far before the year start so the filter
+# only trims cost, never rows.
 PARTITION_LOOKBACK_DAYS = 2
 
 T = TypeVar("T")
@@ -385,12 +386,14 @@ class BillingClient:
             self.logger.exception("Unexpected error querying billing export")
             raise BillingError("Cost query failed due to an unexpected error.") from e
 
-        cost = self._parse_cost_row(rows[0] if rows else None, include_history)
+        cost = self._parse_cost_row(
+            rows[0] if rows else None, include_history=include_history
+        )
         cache.set(invoice_month, cost)
         return cost
 
     @staticmethod
-    def _parse_cost_row(row: object, include_history: bool = False) -> CostInfo:
+    def _parse_cost_row(row: object, *, include_history: bool = False) -> CostInfo:
         """Build CostInfo from a result row.
 
         A month with no usage yet aggregates to a single all-NULL row rather than
