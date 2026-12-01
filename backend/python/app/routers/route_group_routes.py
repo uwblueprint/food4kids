@@ -24,6 +24,10 @@ from app.services.implementations.location_service import (
     InvalidDeliveryTypeError,
     LocationService,
 )
+from app.services.implementations.route_deletion import (
+    RouteDeletionImpact,
+    get_route_deletion_impact,
+)
 from app.services.implementations.route_group_service import RouteGroupService
 
 router = APIRouter(prefix="/route-groups", tags=["route-groups"])
@@ -114,9 +118,14 @@ async def update_route_group(
     """
     Update an existing route group
     """
-    updated_route_group = await route_group_service.update_route_group(
-        session, route_group_id, route_group
-    )
+    try:
+        updated_route_group = await route_group_service.update_route_group(
+            session, route_group_id, route_group
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
     if not updated_route_group:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -139,17 +148,33 @@ async def duplicate_route_group(
 ) -> RouteGroupRead:
     """
     Duplicate a route group and its routes/stops for a new planning cycle.
-    Optional body overrides the copy's name and drive date.
+    Optional body overrides the copy's name and drive date. The date must be
+    one none of the group's families are already routed on, so in practice
+    it's needed.
     """
-    duplicated_route_group = await route_group_service.duplicate_route_group(
-        session, route_group_id, overrides
-    )
+    try:
+        duplicated_route_group = await route_group_service.duplicate_route_group(
+            session, route_group_id, overrides
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
     if not duplicated_route_group:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"RouteGroup with id {route_group_id} not found",
         )
     return duplicated_route_group
+
+
+@router.get("/{route_group_id}/deletion-impact")
+async def get_route_group_delete_impact(
+    route_group_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    _auth: bool = Depends(require_admin),
+) -> RouteDeletionImpact:
+    return await get_route_deletion_impact(session, route_group_id, individual=False)
 
 
 @router.delete("/{route_group_id}", status_code=status.HTTP_204_NO_CONTENT)

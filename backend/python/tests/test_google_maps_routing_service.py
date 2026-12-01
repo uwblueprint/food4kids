@@ -12,13 +12,20 @@ import pytest
 from app.config import settings as app_settings
 from app.schemas.route_generation import RouteGenerationSettings
 from app.services.implementations.google_maps_routing_service import (
-    GLOBAL_DURATION_COST_PER_HOUR,
     GLOBAL_HORIZON_HOURS,
     MANDATORY_DELIVERY_PENALTY,
+    OVER_TARGET_COST_PER_HOUR,
+    OVER_TARGET_COST_PER_SQUARE_HOUR,
+    QUADRATIC_TARGET_FACTOR,
     SCOPES,
+    STRAIGHT_LINE_KMH,
     VEHICLE_COST_PER_HOUR,
     GoogleMapsFleetRoutingAlgorithm,
+    _target_route_seconds,
 )
+
+# Degrees of latitude per km (and of longitude per km at the equator).
+DEGREES_PER_KM = 1 / 111.195
 
 
 @dataclass
@@ -103,37 +110,45 @@ class TestBuildPayload:
         payload = algorithm._build_payload(locs, 43.0, -79.0, sample_settings)
 
         model = payload["model"]
+        target = _target_route_seconds(locs, 43.0, -79.0, sample_settings)
 
         # --- vehicles ---
         vehicles = model["vehicles"]
         assert len(vehicles) == 2
         for i, v in enumerate(vehicles):
-            assert v["displayName"] == f"driver_{i}"
-            assert v["startLocation"] == {"latitude": 43.0, "longitude": -79.0}
-            assert v["loadLimits"] == {
-                "load": {"maxLoad": str(sample_settings.max_boxes_per_driver)}
+            assert v == {
+                "displayName": f"driver_{i}",
+                "startLocation": {"latitude": 43.0, "longitude": -79.0},
+                "usedIfRouteIsEmpty": True,
+                "loadLimits": {
+                    "load": {"maxLoad": str(sample_settings.max_boxes_per_driver)},
+                    # Leaves with at least one stop, returns with none.
+                    "stops": {
+                        "startLoadInterval": {"min": "1"},
+                        "endLoadInterval": {"max": "0"},
+                    },
+                },
+                "costPerHour": VEHICLE_COST_PER_HOUR,
+                "routeDurationLimit": {
+                    "maxDuration": f"{GLOBAL_HORIZON_HOURS * 3600}s",
+                    "softMaxDuration": f"{target}s",
+                    "costPerHourAfterSoftMax": OVER_TARGET_COST_PER_HOUR,
+                    "quadraticSoftMaxDuration": f"{round(target * QUADRATIC_TARGET_FACTOR)}s",
+                    "costPerSquareHourAfterQuadraticSoftMax": (
+                        OVER_TARGET_COST_PER_SQUARE_HOUR
+                    ),
+                },
             }
-            assert v["costPerHour"] == VEHICLE_COST_PER_HOUR
 
-        # --- global duration cost per hour: minimize total time between first start and last end ---
-        assert model["globalDurationCostPerHour"] == GLOBAL_DURATION_COST_PER_HOUR
+        # Spreading the work is priced per route, not by the plan's span.
+        assert "globalDurationCostPerHour" not in model
 
-        # --- shipments = forced_pickups + deliveries ---
+        # --- shipments: one delivery per location, in order ---
         shipments = model["shipments"]
-        assert len(shipments) == 4  # 2 forced pickups + 2 deliveries
+        assert len(shipments) == 2
 
-        # forced pickups (explicit loadDemands of 0 to preserve capacity)
-        for i in range(2):
-            fp = shipments[i]
-            assert fp["displayName"] == f"initial_load_driver_{i}"
-            pickup = fp["pickups"][0]
-            assert pickup["arrivalLocation"] == {"latitude": 43.0, "longitude": -79.0}
-            assert pickup["loadDemands"] == {"load": {"amount": "0"}}
-            assert fp["allowedVehicleIndices"] == [i]
-
-        # deliveries
         for idx, loc in enumerate(locs):
-            d = shipments[2 + idx]
+            d = shipments[idx]
             assert d["displayName"] == f"ship_{idx}"
             assert d["penaltyCost"] == MANDATORY_DELIVERY_PENALTY
             delivery = d["deliveries"][0]
@@ -143,7 +158,10 @@ class TestBuildPayload:
             }
             # Demand is the derived box count, not raw children:
             # ceil(2 children / 2 per box) = 1 box.
-            assert delivery["loadDemands"] == {"load": {"amount": "1"}}
+            assert delivery["loadDemands"] == {
+                "load": {"amount": "1"},
+                "stops": {"amount": "1"},
+            }
 
     def test_global_start_time_anchors_the_model(
         self,
@@ -274,8 +292,28 @@ class TestBuildPayload:
 
         payload = algorithm._build_payload(locs, 43.0, -79.0, settings)
 
-        delivery = payload["model"]["shipments"][1]["deliveries"][0]
+        delivery = payload["model"]["shipments"][0]["deliveries"][0]
         assert delivery["duration"] == "600s"  # 10 min * 60
+
+    @pytest.mark.parametrize("num_routes", [1, 2, 12])
+    def test_one_shipment_per_location_for_any_fleet_size(
+        self,
+        algorithm: GoogleMapsFleetRoutingAlgorithm,
+        make_location: Any,
+        num_routes: int,
+    ) -> None:
+        """Every location is one shipment, however many vehicles there are."""
+        settings = _settings(num_routes=num_routes)
+        locs = [make_location() for _ in range(5)]
+
+        shipments = algorithm._build_payload(locs, 43.0, -79.0, settings)["model"][
+            "shipments"
+        ]
+
+        assert len(shipments) == len(locs)
+        assert all(
+            set(s) == {"displayName", "penaltyCost", "deliveries"} for s in shipments
+        )
 
     def test_return_to_warehouse_sets_end_location(
         self,
@@ -309,11 +347,43 @@ class TestBuildPayload:
         vehicle = payload["model"]["vehicles"][0]
         assert "endLocation" not in vehicle
 
-    def test_longest_route_cost_dominates_per_vehicle_cost(self) -> None:
-        """The cost of when the last driver finishes must outweigh the
-        per-vehicle time cost, or the optimizer would never trade extra total
-        driving time for getting the last driver home sooner."""
-        assert GLOBAL_DURATION_COST_PER_HOUR > VEHICLE_COST_PER_HOUR
+    def test_location_with_no_children_is_still_a_stop(
+        self,
+        algorithm: GoogleMapsFleetRoutingAlgorithm,
+        make_location: Any,
+        sample_settings: RouteGenerationSettings,
+    ) -> None:
+        """Routes are forced out by stops, not boxes, so a route of only
+        zero-box locations still counts as delivering something."""
+        locs = [make_location(num_children=0)]
+
+        payload = algorithm._build_payload(locs, 43.0, -79.0, sample_settings)
+
+        delivery = payload["model"]["shipments"][0]["deliveries"][0]
+        assert delivery["loadDemands"] == {
+            "load": {"amount": "0"},
+            "stops": {"amount": "1"},
+        }
+
+    def test_soft_limits_stay_below_the_hard_cap(
+        self,
+        algorithm: GoogleMapsFleetRoutingAlgorithm,
+        make_location: Any,
+    ) -> None:
+        """The API rejects soft limits at or over maxDuration, so a plan whose
+        target alone nears the horizon (one route, many long drop-offs) is
+        clamped rather than sent invalid."""
+        locs = [make_location(latitude=43.0, longitude=-79.0) for _ in range(70)]
+        settings = _settings(service_time_minutes=17)  # ~20h of drop-offs
+
+        payload = algorithm._build_payload(locs, 43.0, -79.0, settings)
+
+        horizon = GLOBAL_HORIZON_HOURS * 3600
+        limit = payload["model"]["vehicles"][0]["routeDurationLimit"]
+        assert _target_route_seconds(locs, 43.0, -79.0, settings) < horizon
+        assert limit["maxDuration"] == f"{horizon}s"
+        assert limit["softMaxDuration"] == "71400s"
+        assert limit["quadraticSoftMaxDuration"] == f"{horizon - 1}s"
 
     def test_oversized_location_demand_clamped_to_capacity(
         self,
@@ -329,8 +399,8 @@ class TestBuildPayload:
 
         payload = algorithm._build_payload(locs, 43.0, -79.0, sample_settings)
 
-        delivery = payload["model"]["shipments"][2]["deliveries"][0]
-        assert delivery["loadDemands"] == {"load": {"amount": str(cap_boxes)}}
+        delivery = payload["model"]["shipments"][0]["deliveries"][0]
+        assert delivery["loadDemands"]["load"] == {"amount": str(cap_boxes)}
 
     def test_demand_at_capacity_not_clamped(
         self,
@@ -344,8 +414,8 @@ class TestBuildPayload:
 
         payload = algorithm._build_payload(locs, 43.0, -79.0, sample_settings)
 
-        delivery = payload["model"]["shipments"][2]["deliveries"][0]
-        assert delivery["loadDemands"] == {"load": {"amount": str(cap_boxes)}}
+        delivery = payload["model"]["shipments"][0]["deliveries"][0]
+        assert delivery["loadDemands"]["load"] == {"amount": str(cap_boxes)}
 
     def test_demand_below_capacity_rounds_up_to_whole_boxes(
         self,
@@ -359,8 +429,8 @@ class TestBuildPayload:
 
         payload = algorithm._build_payload(locs, 43.0, -79.0, sample_settings)
 
-        delivery = payload["model"]["shipments"][2]["deliveries"][0]
-        assert delivery["loadDemands"] == {"load": {"amount": "3"}}
+        delivery = payload["model"]["shipments"][0]["deliveries"][0]
+        assert delivery["loadDemands"]["load"] == {"amount": "3"}
 
     def test_custom_children_per_box(
         self,
@@ -377,8 +447,8 @@ class TestBuildPayload:
 
         payload = algorithm._build_payload(locs, 43.0, -79.0, settings)
 
-        delivery = payload["model"]["shipments"][1]["deliveries"][0]
-        assert delivery["loadDemands"] == {"load": {"amount": "3"}}
+        delivery = payload["model"]["shipments"][0]["deliveries"][0]
+        assert delivery["loadDemands"]["load"] == {"amount": "3"}
 
 
 # ---------------------------------------------------------------------------
@@ -400,18 +470,11 @@ class TestParseResponse:
             "routes": [
                 {
                     "vehicleIndex": 0,
-                    "visits": [
-                        {"shipmentIndex": 0, "isPickup": True},  # forced pickup
-                        {"shipmentIndex": 2},  # locs[0]
-                        {"shipmentIndex": 4},  # locs[2]
-                    ],
+                    "visits": [{"shipmentIndex": 2}, {"shipmentIndex": 0}],
                 },
                 {
                     "vehicleIndex": 1,
-                    "visits": [
-                        {"shipmentIndex": 1, "isPickup": True},  # forced pickup
-                        {"shipmentIndex": 3},  # locs[1]
-                    ],
+                    "visits": [{"shipmentIndex": 1}],
                 },
             ]
         }
@@ -419,47 +482,91 @@ class TestParseResponse:
         routes = algorithm._parse_response(response, locs, num_routes)
 
         assert len(routes) == 2
-        assert routes[0] == [locs[0], locs[2]]
+        assert routes[0] == [locs[2], locs[0]]
         assert routes[1] == [locs[1]]
 
-    def test_skips_pickup_visits(
+    def test_omitted_indices_are_zero(
         self,
         algorithm: GoogleMapsFleetRoutingAlgorithm,
         make_location: Any,
     ) -> None:
-        """Visits with isPickup=True are excluded from routes."""
-        locs = [make_location()]
-        num_routes = 1
+        """JSON drops proto3 zero values: no vehicleIndex/shipmentIndex means 0."""
+        locs = [make_location(address="a"), make_location(address="b")]
+
+        response = {"routes": [{"visits": [{"shipmentIndex": 1}, {}]}]}
+
+        routes = algorithm._parse_response(response, locs, num_routes=1)
+
+        assert routes == [[locs[1], locs[0]]]
+
+    @pytest.mark.parametrize("shipment_index", [-1, 2, 99])
+    def test_unknown_shipment_raises(
+        self,
+        algorithm: GoogleMapsFleetRoutingAlgorithm,
+        make_location: Any,
+        shipment_index: int,
+    ) -> None:
+        """A shipment index we never sent fails loudly instead of dropping a stop."""
+        locs = [make_location(), make_location()]
 
         response = {
             "routes": [
-                {
-                    "vehicleIndex": 0,
-                    "visits": [
-                        {"shipmentIndex": 0, "isPickup": True},
-                        {"shipmentIndex": 1},  # locs[0]
-                    ],
-                }
+                {"vehicleIndex": 0, "visits": [{"shipmentIndex": shipment_index}]}
             ]
         }
 
-        routes = algorithm._parse_response(response, locs, num_routes)
+        with pytest.raises(RuntimeError, match=f"shipment {shipment_index}"):
+            algorithm._parse_response(response, locs, num_routes=1)
 
-        assert len(routes) == 1
-        assert routes[0] == [locs[0]]
+    @pytest.mark.parametrize("vehicle_index", [-1, 2, 99])
+    def test_unknown_vehicle_raises(
+        self,
+        algorithm: GoogleMapsFleetRoutingAlgorithm,
+        make_location: Any,
+        vehicle_index: int,
+    ) -> None:
+        """A vehicle index we never sent fails loudly instead of dropping a route."""
+        locs = [make_location()]
 
-    def test_empty_response(
+        response = {
+            "routes": [
+                {"vehicleIndex": vehicle_index, "visits": [{"shipmentIndex": 0}]}
+            ]
+        }
+
+        with pytest.raises(RuntimeError, match=f"vehicle {vehicle_index}"):
+            algorithm._parse_response(response, locs, num_routes=2)
+
+    @pytest.mark.parametrize(
+        "visits",
+        [
+            [],  # nothing visited
+            [{"shipmentIndex": 0}],  # one location missing
+            [{"shipmentIndex": 0}, {"shipmentIndex": 0}, {"shipmentIndex": 1}],
+        ],
+    )
+    def test_every_location_exactly_once(
+        self,
+        algorithm: GoogleMapsFleetRoutingAlgorithm,
+        make_location: Any,
+        visits: list[dict],
+    ) -> None:
+        """A missing or repeated stop fails loudly rather than reaching a route."""
+        locs = [make_location(), make_location()]
+
+        response = {"routes": [{"vehicleIndex": 0, "visits": visits}]}
+
+        with pytest.raises(RuntimeError, match="exactly once"):
+            algorithm._parse_response(response, locs, num_routes=1)
+
+    def test_empty_response_raises(
         self,
         algorithm: GoogleMapsFleetRoutingAlgorithm,
         make_location: Any,
     ) -> None:
-        """No routes in response returns list of empty lists."""
-        locs = [make_location()]
-        num_routes = 2
-
-        routes = algorithm._parse_response({}, locs, num_routes)
-
-        assert routes == [[], []]
+        """No routes at all for real locations is an error, not empty routes."""
+        with pytest.raises(RuntimeError, match="exactly once"):
+            algorithm._parse_response({}, [make_location()], num_routes=2)
 
     def test_skipped_shipments_raises(
         self,
@@ -515,18 +622,11 @@ class TestGenerateRoutes:
             "routes": [
                 {
                     "vehicleIndex": 0,
-                    "visits": [
-                        {"shipmentIndex": 0, "isPickup": True},
-                        {"shipmentIndex": 2},  # locs[0]
-                    ],
+                    "visits": [{"shipmentIndex": 0}],
                 },
                 {
                     "vehicleIndex": 1,
-                    "visits": [
-                        {"shipmentIndex": 1, "isPickup": True},
-                        {"shipmentIndex": 3},  # locs[1]
-                        {"shipmentIndex": 4},  # locs[2]
-                    ],
+                    "visits": [{"shipmentIndex": 1}, {"shipmentIndex": 2}],
                 },
             ]
         }
@@ -640,3 +740,91 @@ class TestEnsureCredentials:
             algorithm._ensure_credentials()
 
         default.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _target_route_seconds
+# ---------------------------------------------------------------------------
+
+
+def _hours_to_seconds(km: float) -> float:
+    return km / STRAIGHT_LINE_KMH * 3600
+
+
+class TestTargetRouteSeconds:
+    SERVICE = CONFIGURED_DROPOFF_MINUTES * 60
+
+    def test_stop_at_the_warehouse_is_only_its_drop_off(
+        self, make_location: Any
+    ) -> None:
+        locs = [make_location(latitude=0.0, longitude=0.0)]
+        assert _target_route_seconds(locs, 0.0, 0.0, _settings()) == self.SERVICE
+
+    @pytest.mark.parametrize(("return_to_warehouse", "legs"), [(True, 2), (False, 1)])
+    def test_one_far_stop_drives_out_and_maybe_back(
+        self, make_location: Any, return_to_warehouse: bool, legs: int
+    ) -> None:
+        locs = [make_location(latitude=10 * DEGREES_PER_KM, longitude=0.0)]
+        settings = _settings(return_to_warehouse=return_to_warehouse)
+
+        target = _target_route_seconds(locs, 0.0, 0.0, settings)
+
+        assert target == pytest.approx(
+            _hours_to_seconds(10 * legs) + self.SERVICE, abs=1
+        )
+
+    def test_more_routes_split_the_same_work_per_route(
+        self, make_location: Any
+    ) -> None:
+        """Each route makes its own depot legs, so doubling stops and routes
+        together keeps the per-route target when the stops share a spot."""
+        far = 10 * DEGREES_PER_KM
+        one = [make_location(latitude=far, longitude=0.0)]
+        two = [make_location(latitude=far, longitude=0.0) for _ in range(2)]
+
+        assert _target_route_seconds(
+            one, 0.0, 0.0, _settings(num_routes=1, return_to_warehouse=True)
+        ) == _target_route_seconds(
+            two, 0.0, 0.0, _settings(num_routes=2, return_to_warehouse=True)
+        )
+
+    def test_spread_out_stops_add_the_area_term(self, make_location: Any) -> None:
+        """Stops 1 km north and 1 km east: mean depot distance 1 km and a
+        1 km x 1 km bounding box, so 2 * 1 + 0.57 * sqrt(2 * 1) km."""
+        locs = [
+            make_location(latitude=DEGREES_PER_KM, longitude=0.0),
+            make_location(latitude=0.0, longitude=DEGREES_PER_KM),
+        ]
+        settings = _settings(return_to_warehouse=True)
+
+        target = _target_route_seconds(locs, 0.0, 0.0, settings)
+
+        expected_km = 2 * 1 + 0.57 * (2 * 1) ** 0.5
+        assert target == pytest.approx(
+            _hours_to_seconds(expected_km) + 2 * self.SERVICE, abs=1
+        )
+
+    def test_stops_in_a_line_have_no_area(self, make_location: Any) -> None:
+        """A flat bounding box adds nothing beyond the depot legs."""
+        locs = [
+            make_location(latitude=km * DEGREES_PER_KM, longitude=0.0) for km in (1, 2)
+        ]
+        settings = _settings(return_to_warehouse=True)
+
+        target = _target_route_seconds(locs, 0.0, 0.0, settings)
+
+        assert target == pytest.approx(
+            _hours_to_seconds(2 * 1.5) + 2 * self.SERVICE, abs=1
+        )
+
+    def test_no_locations_raises(self) -> None:
+        with pytest.raises(ValueError, match="at least one location"):
+            _target_route_seconds([], 0.0, 0.0, _settings())
+
+    @pytest.mark.parametrize("missing", ["latitude", "longitude"])
+    def test_ungeocoded_location_raises(self, make_location: Any, missing: str) -> None:
+        loc = make_location()
+        setattr(loc, missing, None)
+
+        with pytest.raises(ValueError, match="geocoded"):
+            _target_route_seconds([loc], 0.0, 0.0, _settings())

@@ -76,6 +76,7 @@ import type {
   GetAnnouncementsData,
   GetAnnouncementsResponses,
   GetBillingCostsData,
+  GetBillingCostsErrors,
   GetBillingCostsResponses,
   GetDriverData,
   GetDriverErrors,
@@ -127,7 +128,13 @@ import type {
   GetOrgContactData,
   GetOrgContactResponses,
   GetRouteData,
+  GetRouteDeleteImpactData,
+  GetRouteDeleteImpactErrors,
+  GetRouteDeleteImpactResponses,
   GetRouteErrors,
+  GetRouteGroupDeleteImpactData,
+  GetRouteGroupDeleteImpactErrors,
+  GetRouteGroupDeleteImpactResponses,
   GetRouteGroupsData,
   GetRouteGroupsErrors,
   GetRouteGroupsResponses,
@@ -568,7 +575,7 @@ export const validateResetToken = <ThrowOnError extends boolean = false>(
 /**
  * Get Billing Costs
  *
- * Return monthly invoice and year-to-date usage spend for the project.
+ * Return monthly invoice and year-to-date spend, with optional all-time spend.
  *
  * Figures come from the Cloud Billing export and typically lag by several
  * hours — see ``data_as_of``. Responses are cached for
@@ -579,7 +586,7 @@ export const getBillingCosts = <ThrowOnError extends boolean = false>(
 ) =>
   (options?.client ?? client).get<
     GetBillingCostsResponses,
-    unknown,
+    GetBillingCostsErrors,
     ThrowOnError
   >({
     responseType: 'json',
@@ -788,6 +795,8 @@ export const getJobs = <ThrowOnError extends boolean = false>(
  * Accept a generation request: persist it as PENDING and wake the worker.
  *
  * Admin-only — route generation is an admin workflow, and it burns Maps quota.
+ * Refused with 400 if any family in the group already has a route that day,
+ * since a family should be on at most one route per day.
  */
 export const generateJob = <ThrowOnError extends boolean = false>(
   options: Options<GenerateJobData, ThrowOnError>
@@ -1406,10 +1415,29 @@ export const updateRouteGroup = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Get Route Group Delete Impact
+ */
+export const getRouteGroupDeleteImpact = <ThrowOnError extends boolean = false>(
+  options: Options<GetRouteGroupDeleteImpactData, ThrowOnError>
+) =>
+  (options.client ?? client).get<
+    GetRouteGroupDeleteImpactResponses,
+    GetRouteGroupDeleteImpactErrors,
+    ThrowOnError
+  >({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/route-groups/{route_group_id}/deletion-impact',
+    ...options,
+  });
+
+/**
  * Duplicate Route Group
  *
  * Duplicate a route group and its routes/stops for a new planning cycle.
- * Optional body overrides the copy's name and drive date.
+ * Optional body overrides the copy's name and drive date. The date must be
+ * one none of the group's families are already routed on, so in practice
+ * it's needed.
  */
 export const duplicateRouteGroup = <ThrowOnError extends boolean = false>(
   options: Options<DuplicateRouteGroupData, ThrowOnError>
@@ -1541,6 +1569,23 @@ export const updateRoute = <ThrowOnError extends boolean = false>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * Get Route Delete Impact
+ */
+export const getRouteDeleteImpact = <ThrowOnError extends boolean = false>(
+  options: Options<GetRouteDeleteImpactData, ThrowOnError>
+) =>
+  (options.client ?? client).get<
+    GetRouteDeleteImpactResponses,
+    GetRouteDeleteImpactErrors,
+    ThrowOnError
+  >({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/routes/{route_id}/deletion-impact',
+    ...options,
   });
 
 /**

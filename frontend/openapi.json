@@ -320,6 +320,17 @@
       },
       "BillingCostsResponse": {
         "properties": {
+          "all_time_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "All Time Cost"
+          },
           "budget_amount": {
             "anyOf": [
               {
@@ -396,6 +407,17 @@
             "title": "Month To Date Cost",
             "type": "number"
           },
+          "monthly_credit_allowance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Credit Allowance"
+          },
           "project_id": {
             "title": "Project Id",
             "type": "string"
@@ -411,6 +433,8 @@
           "currency",
           "month_to_date_cost",
           "year_to_date_cost",
+          "all_time_cost",
+          "monthly_credit_allowance",
           "gross_cost",
           "credits",
           "budget_amount",
@@ -3048,6 +3072,76 @@
         "title": "RoleEnum",
         "type": "string"
       },
+      "RouteDeletionBlockCode": {
+        "enum": [
+          "past_date",
+          "completed_route"
+        ],
+        "title": "RouteDeletionBlockCode",
+        "type": "string"
+      },
+      "RouteDeletionImpact": {
+        "properties": {
+          "blocked_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteDeletionBlockCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "drive_date": {
+            "format": "date",
+            "title": "Drive Date",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "num_drivers": {
+            "title": "Num Drivers",
+            "type": "integer"
+          },
+          "num_routes": {
+            "title": "Num Routes",
+            "type": "integer"
+          },
+          "num_stops": {
+            "title": "Num Stops",
+            "type": "integer"
+          },
+          "num_unrouted_locations": {
+            "title": "Num Unrouted Locations",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "drive_date",
+          "num_routes",
+          "num_stops",
+          "num_drivers",
+          "num_unrouted_locations",
+          "blocked_reason",
+          "blocked_code"
+        ],
+        "title": "RouteDeletionImpact",
+        "type": "object"
+      },
       "RouteDetailRead": {
         "description": "GET /routes/{route_id} response: the bare route plus its ordered stops.\n\nStops are assembled with snapshot-over-live precedence. See\nRouteStopDetailRead.\n\ndrive_date is sourced from the route's RouteGroup (mirrors\nRouteWithDateRead). delivery_type is uniform across a route's locations, so\nit's read from the first stop's Location and is None when the route has no\nstops.",
         "properties": {
@@ -3219,6 +3313,7 @@
             "type": "integer"
           },
           "num_routes": {
+            "minimum": 1,
             "title": "Num Routes",
             "type": "integer"
           },
@@ -5206,8 +5301,20 @@
     },
     "/api/billing/costs": {
       "get": {
-        "description": "Return monthly invoice and year-to-date usage spend for the project.\n\nFigures come from the Cloud Billing export and typically lag by several\nhours — see ``data_as_of``. Responses are cached for\n``BILLING_CACHE_TTL_SECONDS``, which is well under that lag.",
+        "description": "Return monthly invoice and year-to-date spend, with optional all-time spend.\n\nFigures come from the Cloud Billing export and typically lag by several\nhours — see ``data_as_of``. Responses are cached for\n``BILLING_CACHE_TTL_SECONDS``, which is well under that lag.",
         "operationId": "get_billing_costs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include History",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5218,6 +5325,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -5789,7 +5906,7 @@
     },
     "/api/jobs/generate": {
       "post": {
-        "description": "Accept a generation request: persist it as PENDING and wake the worker.\n\nAdmin-only — route generation is an admin workflow, and it burns Maps quota.",
+        "description": "Accept a generation request: persist it as PENDING and wake the worker.\n\nAdmin-only — route generation is an admin workflow, and it burns Maps quota.\nRefused with 400 if any family in the group already has a route that day,\nsince a family should be on at most one route per day.",
         "operationId": "generate_job",
         "requestBody": {
           "content": {
@@ -7686,9 +7803,57 @@
         ]
       }
     },
+    "/api/route-groups/{route_group_id}/deletion-impact": {
+      "get": {
+        "operationId": "get_route_group_delete_impact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "route_group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Route Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDeletionImpact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Route Group Delete Impact",
+        "tags": [
+          "route-groups"
+        ]
+      }
+    },
     "/api/route-groups/{route_group_id}/duplicate": {
       "post": {
-        "description": "Duplicate a route group and its routes/stops for a new planning cycle.\nOptional body overrides the copy's name and drive date.",
+        "description": "Duplicate a route group and its routes/stops for a new planning cycle.\nOptional body overrides the copy's name and drive date. The date must be\none none of the group's families are already routed on, so in practice\nit's needed.",
         "operationId": "duplicate_route_group",
         "parameters": [
           {
@@ -8183,6 +8348,54 @@
           }
         ],
         "summary": "Update Route",
+        "tags": [
+          "routes"
+        ]
+      }
+    },
+    "/api/routes/{route_id}/deletion-impact": {
+      "get": {
+        "operationId": "get_route_delete_impact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "route_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Route Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDeletionImpact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Route Delete Impact",
         "tags": [
           "routes"
         ]

@@ -212,6 +212,10 @@ export type AuthResponse = {
  */
 export type BillingCostsResponse = {
   /**
+   * All Time Cost
+   */
+  all_time_cost: number | null;
+  /**
    * Budget Amount
    */
   budget_amount: number | null;
@@ -251,6 +255,10 @@ export type BillingCostsResponse = {
    * Month To Date Cost
    */
   month_to_date_cost: number;
+  /**
+   * Monthly Credit Allowance
+   */
+  monthly_credit_allowance: number | null;
   /**
    * Project Id
    */
@@ -1790,6 +1798,46 @@ export type ResendOnboardingEmailRequest = {
  * User role enum with string values
  */
 export type RoleEnum = 'driver' | 'admin';
+
+/**
+ * RouteDeletionBlockCode
+ */
+export type RouteDeletionBlockCode = 'past_date' | 'completed_route';
+
+/**
+ * RouteDeletionImpact
+ */
+export type RouteDeletionImpact = {
+  blocked_code: RouteDeletionBlockCode | null;
+  /**
+   * Blocked Reason
+   */
+  blocked_reason: string | null;
+  /**
+   * Drive Date
+   */
+  drive_date: string;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Num Drivers
+   */
+  num_drivers: number;
+  /**
+   * Num Routes
+   */
+  num_routes: number;
+  /**
+   * Num Stops
+   */
+  num_stops: number;
+  /**
+   * Num Unrouted Locations
+   */
+  num_unrouted_locations: number;
+};
 
 /**
  * RouteDetailRead
@@ -3392,9 +3440,24 @@ export type ValidateResetTokenResponse =
 export type GetBillingCostsData = {
   body?: never;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Include History
+     */
+    include_history?: boolean;
+  };
   url: '/api/billing/costs';
 };
+
+export type GetBillingCostsErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetBillingCostsError =
+  GetBillingCostsErrors[keyof GetBillingCostsErrors];
 
 export type GetBillingCostsResponses = {
   /**
@@ -4774,6 +4837,38 @@ export type UpdateRouteGroupResponses = {
 export type UpdateRouteGroupResponse =
   UpdateRouteGroupResponses[keyof UpdateRouteGroupResponses];
 
+export type GetRouteGroupDeleteImpactData = {
+  body?: never;
+  path: {
+    /**
+     * Route Group Id
+     */
+    route_group_id: string;
+  };
+  query?: never;
+  url: '/api/route-groups/{route_group_id}/deletion-impact';
+};
+
+export type GetRouteGroupDeleteImpactErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetRouteGroupDeleteImpactError =
+  GetRouteGroupDeleteImpactErrors[keyof GetRouteGroupDeleteImpactErrors];
+
+export type GetRouteGroupDeleteImpactResponses = {
+  /**
+   * Successful Response
+   */
+  200: RouteDeletionImpact;
+};
+
+export type GetRouteGroupDeleteImpactResponse =
+  GetRouteGroupDeleteImpactResponses[keyof GetRouteGroupDeleteImpactResponses];
+
 export type DuplicateRouteGroupData = {
   /**
    * Overrides
@@ -5010,6 +5105,38 @@ export type UpdateRouteResponses = {
 
 export type UpdateRouteResponse =
   UpdateRouteResponses[keyof UpdateRouteResponses];
+
+export type GetRouteDeleteImpactData = {
+  body?: never;
+  path: {
+    /**
+     * Route Id
+     */
+    route_id: string;
+  };
+  query?: never;
+  url: '/api/routes/{route_id}/deletion-impact';
+};
+
+export type GetRouteDeleteImpactErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetRouteDeleteImpactError =
+  GetRouteDeleteImpactErrors[keyof GetRouteDeleteImpactErrors];
+
+export type GetRouteDeleteImpactResponses = {
+  /**
+   * Successful Response
+   */
+  200: RouteDeletionImpact;
+};
+
+export type GetRouteDeleteImpactResponse =
+  GetRouteDeleteImpactResponses[keyof GetRouteDeleteImpactResponses];
 
 export type GetGoogleMapsLinkData = {
   body?: never;

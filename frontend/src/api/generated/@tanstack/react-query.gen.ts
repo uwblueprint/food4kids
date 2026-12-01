@@ -53,6 +53,8 @@ import {
   getNotesFeed,
   getOrgContact,
   getRoute,
+  getRouteDeleteImpact,
+  getRouteGroupDeleteImpact,
   getRouteGroups,
   getRoutes,
   getSuggestedDriver,
@@ -150,6 +152,7 @@ import type {
   GetAnnouncementsData,
   GetAnnouncementsResponse,
   GetBillingCostsData,
+  GetBillingCostsError,
   GetBillingCostsResponse,
   GetDriverData,
   GetDriverError,
@@ -201,7 +204,13 @@ import type {
   GetOrgContactData,
   GetOrgContactResponse,
   GetRouteData,
+  GetRouteDeleteImpactData,
+  GetRouteDeleteImpactError,
+  GetRouteDeleteImpactResponse,
   GetRouteError,
+  GetRouteGroupDeleteImpactData,
+  GetRouteGroupDeleteImpactError,
+  GetRouteGroupDeleteImpactResponse,
   GetRouteGroupsData,
   GetRouteGroupsError,
   GetRouteGroupsResponse,
@@ -814,7 +823,7 @@ export const getBillingCostsQueryKey = (
 /**
  * Get Billing Costs
  *
- * Return monthly invoice and year-to-date usage spend for the project.
+ * Return monthly invoice and year-to-date spend, with optional all-time spend.
  *
  * Figures come from the Cloud Billing export and typically lag by several
  * hours — see ``data_as_of``. Responses are cached for
@@ -825,7 +834,7 @@ export const getBillingCostsOptions = (
 ) =>
   queryOptions<
     GetBillingCostsResponse,
-    AxiosError<DefaultError>,
+    AxiosError<GetBillingCostsError>,
     GetBillingCostsResponse,
     ReturnType<typeof getBillingCostsQueryKey>
   >({
@@ -1206,6 +1215,8 @@ export const getJobsOptions = (options?: Options<GetJobsData>) =>
  * Accept a generation request: persist it as PENDING and wake the worker.
  *
  * Admin-only — route generation is an admin workflow, and it burns Maps quota.
+ * Refused with 400 if any family in the group already has a route that day,
+ * since a family should be on at most one route per day.
  */
 export const generateJobMutation = (
   options?: Partial<Options<GenerateJobData>>
@@ -2344,11 +2355,41 @@ export const updateRouteGroupMutation = (
   return mutationOptions;
 };
 
+export const getRouteGroupDeleteImpactQueryKey = (
+  options: Options<GetRouteGroupDeleteImpactData>
+) => createQueryKey('getRouteGroupDeleteImpact', options);
+
+/**
+ * Get Route Group Delete Impact
+ */
+export const getRouteGroupDeleteImpactOptions = (
+  options: Options<GetRouteGroupDeleteImpactData>
+) =>
+  queryOptions<
+    GetRouteGroupDeleteImpactResponse,
+    AxiosError<GetRouteGroupDeleteImpactError>,
+    GetRouteGroupDeleteImpactResponse,
+    ReturnType<typeof getRouteGroupDeleteImpactQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getRouteGroupDeleteImpact({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getRouteGroupDeleteImpactQueryKey(options),
+  });
+
 /**
  * Duplicate Route Group
  *
  * Duplicate a route group and its routes/stops for a new planning cycle.
- * Optional body overrides the copy's name and drive date.
+ * Optional body overrides the copy's name and drive date. The date must be
+ * one none of the group's families are already routed on, so in practice
+ * it's needed.
  */
 export const duplicateRouteGroupMutation = (
   options?: Partial<Options<DuplicateRouteGroupData>>
@@ -2578,6 +2619,34 @@ export const updateRouteMutation = (
   };
   return mutationOptions;
 };
+
+export const getRouteDeleteImpactQueryKey = (
+  options: Options<GetRouteDeleteImpactData>
+) => createQueryKey('getRouteDeleteImpact', options);
+
+/**
+ * Get Route Delete Impact
+ */
+export const getRouteDeleteImpactOptions = (
+  options: Options<GetRouteDeleteImpactData>
+) =>
+  queryOptions<
+    GetRouteDeleteImpactResponse,
+    AxiosError<GetRouteDeleteImpactError>,
+    GetRouteDeleteImpactResponse,
+    ReturnType<typeof getRouteDeleteImpactQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getRouteDeleteImpact({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getRouteDeleteImpactQueryKey(options),
+  });
 
 export const getGoogleMapsLinkQueryKey = (
   options: Options<GetGoogleMapsLinkData>

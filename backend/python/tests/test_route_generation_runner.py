@@ -132,7 +132,7 @@ async def _add_warehouse(session: AsyncSession, *, configured: bool = True) -> N
 
 
 async def _queue_running_job(
-    session: AsyncSession, requested_group: LocationGroup, *, num_routes: int = 2
+    session: AsyncSession, requested_group: LocationGroup, *, num_routes: int = 1
 ) -> Job:
     """A job in the state the worker hands to the runner: claimed (Running)
     with the request it was queued with saved on it."""
@@ -174,7 +174,7 @@ class TestSuccessfulGeneration:
         third = await _add_location(test_session, group, "Family C")
         await _add_location(test_session, group, "Family Gone", in_roster=False)
         await _add_warehouse(test_session)
-        job = await _queue_running_job(test_session, group)
+        job = await _queue_running_job(test_session, group, num_routes=2)
 
         received: list[Location] = []
 
@@ -318,23 +318,64 @@ class TestSuccessfulGeneration:
         assert "not geocoded" in (job.error_message or "")
 
     @pytest.mark.asyncio
-    async def test_empty_clusters_do_not_become_routes(
+    @pytest.mark.parametrize(
+        ("clusters", "message"),
+        [
+            pytest.param(
+                lambda a, b: [[a, b], []], "returned 2, 1 of them empty", id="one-empty"
+            ),
+            pytest.param(
+                lambda a, b: [[a], [b], []],
+                "returned 3, 1 of them empty",
+                id="too-many",
+            ),
+            pytest.param(
+                lambda a, b: [[a, b]], "returned 1, 0 of them empty", id="too-few"
+            ),
+        ],
+    )
+    async def test_every_requested_route_must_have_stops(
+        self,
+        test_session: AsyncSession,
+        clusters: Callable[..., Any],
+        message: str,
+    ) -> None:
+        """The coordinator chose the route count, so an engine that comes
+        back with a different number of filled routes fails the job instead
+        of quietly saving fewer."""
+        group = await _add_group(test_session)
+        a = await _add_location(test_session, group, "Family A")
+        b = await _add_location(test_session, group, "Family B")
+        await _add_warehouse(test_session)
+        job = await _queue_running_job(test_session, group, num_routes=2)
+
+        algorithm = FakeRoutingAlgorithm(lambda _locations: clusters(a, b))
+        await run_generation_job(job.job_id, test_session, algorithm)
+
+        await test_session.refresh(job)
+        assert job.progress == ProgressEnum.FAILED
+        assert job.error_message == (
+            f"Asked for 2 route(s), but the routing engine {message}."
+        )
+        assert await _route_groups(test_session) == []
+
+    @pytest.mark.asyncio
+    async def test_one_route_per_location_is_allowed(
         self, test_session: AsyncSession
     ) -> None:
-        """Asking for more routes than the engine can fill leaves empty
-        clusters, and an empty route is not worth saving."""
         group = await _add_group(test_session)
-        location = await _add_location(test_session, group, "Family A")
+        a = await _add_location(test_session, group, "Family A")
+        b = await _add_location(test_session, group, "Family B")
         await _add_warehouse(test_session)
-        job = await _queue_running_job(test_session, group, num_routes=3)
+        job = await _queue_running_job(test_session, group, num_routes=2)
 
-        algorithm = FakeRoutingAlgorithm(lambda _locations: [[location], [], []])
+        algorithm = FakeRoutingAlgorithm(lambda _locations: [[a], [b]])
         await run_generation_job(job.job_id, test_session, algorithm)
 
         await test_session.refresh(job)
         assert job.progress == ProgressEnum.COMPLETED
-        assert job.routes_created == 1
-        assert job.total_stops == 1
+        assert job.routes_created == 2
+        assert job.total_stops == 2
 
     @pytest.mark.asyncio
     async def test_the_engine_is_given_a_timeout(
@@ -354,6 +395,26 @@ class TestSuccessfulGeneration:
 
 
 class TestFailedGeneration:
+    @pytest.mark.asyncio
+    async def test_more_routes_than_locations_fails_before_routing(
+        self, test_session: AsyncSession
+    ) -> None:
+        """Every route needs a stop, so more routes than locations can't be
+        honoured; fail before paying for an engine call."""
+        group = await _add_group(test_session)
+        await _add_location(test_session, group, "Family A")
+        await _add_location(test_session, group, "Family B")
+        await _add_warehouse(test_session)
+        job = await _queue_running_job(test_session, group, num_routes=3)
+
+        await run_generation_job(
+            job.job_id, test_session, FakeRoutingAlgorithm(_never_called)
+        )
+
+        await test_session.refresh(job)
+        assert job.progress == ProgressEnum.FAILED
+        assert "Asked for 3 route(s) for 2 location(s)" in (job.error_message or "")
+
     @pytest.mark.asyncio
     async def test_engine_error_fails_the_job_and_saves_nothing(
         self, test_session: AsyncSession
@@ -565,7 +626,7 @@ class TestFailedGeneration:
 
         await test_session.refresh(job)
         assert job.progress == ProgressEnum.FAILED
-        assert "did not place any locations" in (job.error_message or "")
+        assert "returned 0, 0 of them empty" in (job.error_message or "")
         assert await _route_groups(test_session) == []
 
     @pytest.mark.asyncio
@@ -695,3 +756,111 @@ class TestJobsItShouldNotTouch:
         await test_session.refresh(job)
         assert job.progress == ProgressEnum.CANCELLED
         assert job.error_message is None
+
+
+async def _book_on_existing_route(
+    session: AsyncSession, location: Location, when: datetime
+) -> RouteGroup:
+    """Put a family on a route in some other group, on the given day."""
+    other = RouteGroup(name=f"Existing {uuid4()}", drive_date=when.date())
+    route = Route(name="Route 1", length=1.0, route_group_id=other.route_group_id)
+    route.route_stops.append(
+        RouteStop(
+            route_id=route.route_id, location_id=location.location_id, stop_number=1
+        )
+    )
+    other.routes.append(route)
+    session.add(other)
+    await session.commit()
+    return other
+
+
+class TestOneRoutePerFamilyPerDay:
+    @pytest.mark.asyncio
+    async def test_refuses_when_a_family_already_has_a_route_that_day(
+        self, test_session: AsyncSession
+    ) -> None:
+        """Generating again for the same day would put families on two routes,
+        so the job fails before the routing engine is called."""
+        group = await _add_group(test_session)
+        booked = await _add_location(test_session, group, "Family A")
+        await _add_location(test_session, group, "Family B")
+        await _add_warehouse(test_session)
+        await _book_on_existing_route(test_session, booked, DRIVE_DATE)
+        job = await _queue_running_job(test_session, group)
+
+        await run_generation_job(
+            job.job_id, test_session, FakeRoutingAlgorithm(_never_called)
+        )
+
+        await test_session.refresh(job)
+        assert job.progress == ProgressEnum.FAILED
+        assert job.error_message is not None
+        assert "1 family is already on a route" in job.error_message
+        assert len(await _route_groups(test_session)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_route_on_another_day_does_not_block(
+        self, test_session: AsyncSession
+    ) -> None:
+        group = await _add_group(test_session)
+        booked = await _add_location(test_session, group, "Family A")
+        await _add_warehouse(test_session)
+        await _book_on_existing_route(test_session, booked, datetime(2026, 6, 2, 8, 0))
+        job = await _queue_running_job(test_session, group, num_routes=1)
+
+        await run_generation_job(
+            job.job_id, test_session, FakeRoutingAlgorithm(lambda locs: [locs])
+        )
+
+        await test_session.refresh(job)
+        assert job.progress == ProgressEnum.COMPLETED
+
+    @pytest.mark.asyncio
+    async def test_booking_made_while_generating_fails_the_save(
+        self, test_session: AsyncSession
+    ) -> None:
+        """If someone books a family while the engine is running, the
+        generated routes are thrown away rather than double-booking."""
+        group = await _add_group(test_session)
+        family = await _add_location(test_session, group, "Family A")
+        await _add_warehouse(test_session)
+        job = await _queue_running_job(test_session, group, num_routes=1)
+
+        async def plan(locations: list[Location]) -> list[list[Location]]:
+            await _book_on_existing_route(test_session, family, DRIVE_DATE)
+            return [locations]
+
+        await run_generation_job(job.job_id, test_session, FakeRoutingAlgorithm(plan))
+
+        await test_session.refresh(job)
+        assert job.progress == ProgressEnum.FAILED
+        assert job.route_group_id is None
+        assert len(await _route_groups(test_session)) == 1
+
+    @pytest.mark.asyncio
+    async def test_generate_endpoint_returns_400_up_front(
+        self, async_client: Any, test_session: AsyncSession
+    ) -> None:
+        """The admin sees the problem when they click Generate, and no job
+        is queued."""
+        group = await _add_group(test_session)
+        booked = await _add_location(test_session, group, "Family A")
+        await _book_on_existing_route(test_session, booked, DRIVE_DATE)
+        body = RouteGenerationGroupInput(
+            location_group=group,
+            settings=RouteGenerationSettings(
+                route_start_time=DRIVE_DATE,
+                num_routes=1,
+                max_boxes_per_driver=CONFIGURED_BOXES_PER_CAR,
+                children_per_box=CONFIGURED_CHILDREN_PER_BOX,
+                service_time_minutes=CONFIGURED_DROPOFF_MINUTES,
+            ),
+        ).model_dump(mode="json")
+
+        response = await async_client.post("/jobs/generate", json=body)
+
+        assert response.status_code == 400
+        assert "already on a route on 2026-06-01" in response.json()["detail"]
+        jobs = (await test_session.execute(select(Job))).scalars().all()
+        assert list(jobs) == []
