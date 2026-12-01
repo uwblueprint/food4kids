@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react';
 import { useDriverList } from '@/api/drivers';
 import type { DriverListRead } from '@/api/generated/types.gen';
 import PlusIcon from '@/assets/icons/plus.svg?react';
-import SearchIcon from '@/assets/icons/search.svg?react';
 import {
   Account,
   Button,
@@ -130,9 +129,6 @@ export const AdminDriversPage = () => {
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-4">
               <AnnouncementsBoard />
-              <Button variant="tertiary" shape="circular">
-                <SearchIcon className="size-5 text-blue-300" />
-              </Button>
             </div>
             <Account />
           </div>
