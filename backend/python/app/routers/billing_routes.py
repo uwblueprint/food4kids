@@ -21,6 +21,8 @@ class BillingCostsResponse(BaseModel):
     currency: str
     month_to_date_cost: float
     year_to_date_cost: float
+    all_time_cost: float | None
+    monthly_credit_allowance: float | None
     gross_cost: float
     credits: float
     budget_amount: float | None
@@ -38,15 +40,18 @@ class BillingCostsResponse(BaseModel):
 async def get_billing_costs(
     billing_service: BillingService = Depends(get_billing_service),
     _auth: bool = Depends(require_admin),
+    include_history: bool = False,
 ) -> BillingCostsResponse:
-    """Return monthly invoice and year-to-date usage spend for the project.
+    """Return monthly invoice and year-to-date spend, with optional all-time spend.
 
     Figures come from the Cloud Billing export and typically lag by several
     hours — see ``data_as_of``. Responses are cached for
     ``BILLING_CACHE_TTL_SECONDS``, which is well under that lag.
     """
     try:
-        summary = await billing_service.get_month_to_date_summary()
+        summary = await billing_service.get_month_to_date_summary(
+            include_history=include_history
+        )
     except BillingNotConfiguredError as e:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)
@@ -66,9 +71,11 @@ async def get_billing_costs(
     return BillingCostsResponse(
         project_id=summary.project_id,
         invoice_month=summary.invoice_month,
-        currency=summary.currency,
+        currency=summary.currency or summary.budget_currency or "",
         month_to_date_cost=summary.month_to_date_cost,
         year_to_date_cost=summary.year_to_date_cost,
+        all_time_cost=summary.all_time_cost,
+        monthly_credit_allowance=summary.monthly_credit_allowance,
         gross_cost=summary.gross_cost,
         credits=summary.credits,
         budget_amount=summary.budget_amount,
