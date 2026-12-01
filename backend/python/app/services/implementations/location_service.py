@@ -179,16 +179,12 @@ class LocationService:
             self.logger.error(f"Failed to get location by id: {e!s}")
             raise e
 
-    async def get_location_read_by_id(
-        self, session: AsyncSession, location_id: UUID
+    async def _build_read(
+        self, session: AsyncSession, location: Location
     ) -> LocationRead:
-        """Get a LocationRead with derived status populated.
-
-        Wraps get_location_by_id with single-row batched lookups so the
-        response includes status, assigned route, and delivery aggregates.
-        Use this from routers that respond with LocationRead.
-        """
-        location = await self.get_location_by_id(session, location_id)
+        """A single location's LocationRead, with status, assigned route, and
+        delivery aggregates populated."""
+        location_id = location.location_id
         ids = [location_id]
         future_set = await self.load_has_future_route_set(session, ids)
         assigned = await self.load_assigned_routes(session, ids)
@@ -212,11 +208,11 @@ class LocationService:
         self, session: AsyncSession, location_id: UUID
     ) -> LocationDetailRead:
         """LocationRead plus the address side panel's extras."""
-        read = await self.get_location_read_by_id(session, location_id)
         location = await self.get_location_by_id(session, location_id)
+        read = await self._build_read(session, location)
 
         # Same "delivered" rule as load_delivery_aggregates, so this year's
-        # count can never exceed the lifetime total.
+        # count can never exceed the lifetime total (and needs no upper bound).
         year_start = date(today_local().year, 1, 1)
         deliveries_this_year = (
             await session.execute(
@@ -254,23 +250,21 @@ class LocationService:
                 .order_by(
                     func.count().desc(),
                     func.max(RouteGroup.drive_date).desc(),
+                    col(Route.driver_id),
                 )
                 .limit(1)
             )
         ).first()
 
         children_per_box = await resolve_children_per_box(session)
-        return LocationDetailRead(
-            **read.model_dump(exclude={"status"}),
-            updated_at=location.updated_at,
-            num_boxes=compute_boxes(location.num_children, children_per_box),
-            deliveries_this_year=deliveries_this_year,
-            most_assigned_driver=(
-                f"{driver_row.first_name} {driver_row.last_name}"
-                if driver_row
-                else None
-            ),
+        detail = LocationDetailRead.model_validate(read, from_attributes=True)
+        detail.updated_at = location.updated_at
+        detail.num_boxes = compute_boxes(location.num_children, children_per_box)
+        detail.deliveries_this_year = deliveries_this_year
+        detail.most_assigned_driver = (
+            f"{driver_row.first_name} {driver_row.last_name}" if driver_row else None
         )
+        return detail
 
     async def get_locations(
         self,

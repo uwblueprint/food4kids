@@ -16,7 +16,7 @@ frozen route. The invariants under test:
 import logging
 from datetime import date, datetime, time
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -37,6 +37,7 @@ from app.services.implementations.driver_history_service import (
     month_bounds,
 )
 from app.services.implementations.driver_report_service import DriverReportService
+from app.utilities.boxes import compute_boxes, resolve_children_per_box
 from app.utilities.datetime_utils import app_timezone, from_local_wall_clock
 
 logger = logging.getLogger(__name__)
@@ -558,7 +559,7 @@ async def test_location_detail_counts_this_years_deliveries_and_top_driver(
 ) -> None:
     alice = await _make_driver(test_session, "alice")
     bob = await _make_driver(test_session, "bob")
-    (location,) = await _make_locations(test_session, 1)
+    location, never_delivered = await _make_locations(test_session, 2)
 
     await _add_route(test_session, date(2025, 12, 31), [location], alice.driver_id)
     await _add_route(test_session, date(2026, 1, 1), [location], alice.driver_id)
@@ -573,11 +574,28 @@ async def test_location_detail_counts_this_years_deliveries_and_top_driver(
         return_value=date(2026, 6, 15),
     ):
         response = await async_client.get(f"/locations/{location.location_id}")
+        empty = await async_client.get(f"/locations/{never_delivered.location_id}")
 
     assert response.status_code == 200
     body = response.json()
     assert body["total_deliveries"] == 3
     assert body["deliveries_this_year"] == 2
     assert body["most_assigned_driver"] == "Alice Driver"
-    assert body["num_boxes"] >= 1
+    assert body["num_boxes"] == compute_boxes(
+        location.num_children, await resolve_children_per_box(test_session)
+    )
+    assert body["status"] == "Active"
     assert body["updated_at"] is not None
+
+    assert empty.status_code == 200
+    assert empty.json()["total_deliveries"] == 0
+    assert empty.json()["deliveries_this_year"] == 0
+    assert empty.json()["most_assigned_driver"] is None
+
+
+@pytest.mark.asyncio
+async def test_location_detail_unknown_location_is_404(
+    async_client: AsyncClient,
+) -> None:
+    response = await async_client.get(f"/locations/{uuid4()}")
+    assert response.status_code == 404
