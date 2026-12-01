@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { SettingsFormProvider } from '../SettingsFormProvider';
 import { useSettingsForm } from '../useSettingsForm';
+import { ContactInformationPanel } from './ContactInformationPanel';
 import { DeliveryDefaultsPanel } from './DeliveryDefaultsPanel';
 
 vi.mock('@/api/system-settings', () => ({
@@ -38,12 +39,13 @@ function EditControls() {
 
 afterEach(cleanup);
 
-it('locks delivery defaults in view mode and unlocks editable fields in edit mode', async () => {
+it('locks delivery defaults and contact fields in view mode and unlocks editable fields in edit mode', async () => {
   const user = userEvent.setup();
   render(
     <SettingsFormProvider>
       <EditControls />
       <DeliveryDefaultsPanel />
+      <ContactInformationPanel />
     </SettingsFormProvider>
   );
 
@@ -51,6 +53,19 @@ it('locks delivery defaults in view mode and unlocks editable fields in edit mod
     screen.getByLabelText<HTMLInputElement>('Boxes an average car can hold'),
     screen.getByLabelText<HTMLInputElement>(/Warehouse Location/),
     screen.getByLabelText<HTMLInputElement>('Column name for Notes'),
+    ...[
+      'Email',
+      'Phone Number',
+      'Website',
+      'Address',
+      'Instagram',
+      'Facebook',
+      'Twitter',
+    ].map((label) =>
+      screen.getByLabelText<HTMLInputElement>(
+        new RegExp(`^${label}(?:\\s*\\*)?$`)
+      )
+    ),
   ];
   const builtin = screen.getByLabelText<HTMLInputElement>(
     'Column name for Address'
