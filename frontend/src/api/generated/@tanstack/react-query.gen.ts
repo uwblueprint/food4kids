@@ -152,6 +152,7 @@ import type {
   GetAnnouncementsData,
   GetAnnouncementsResponse,
   GetBillingCostsData,
+  GetBillingCostsError,
   GetBillingCostsResponse,
   GetDriverData,
   GetDriverError,
@@ -822,7 +823,7 @@ export const getBillingCostsQueryKey = (
 /**
  * Get Billing Costs
  *
- * Return monthly invoice and year-to-date usage spend for the project.
+ * Return monthly invoice and year-to-date spend, with optional all-time spend.
  *
  * Figures come from the Cloud Billing export and typically lag by several
  * hours — see ``data_as_of``. Responses are cached for
@@ -833,7 +834,7 @@ export const getBillingCostsOptions = (
 ) =>
   queryOptions<
     GetBillingCostsResponse,
-    AxiosError<DefaultError>,
+    AxiosError<GetBillingCostsError>,
     GetBillingCostsResponse,
     ReturnType<typeof getBillingCostsQueryKey>
   >({

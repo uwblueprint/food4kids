@@ -106,7 +106,10 @@ export function UnassignedRoutesCard() {
             )}
           </div>
           <Button variant="textLink" asChild className="shrink-0">
-            <Link to="/admin/routes?tab=routes">View all</Link>
+            {/* Unassigned + Upcoming is the same set this card lists. */}
+            <Link to="/admin/routes?tab=routes&driver_status=Unassigned&route_status=Upcoming">
+              View all
+            </Link>
           </Button>
         </div>
       </CardHeader>

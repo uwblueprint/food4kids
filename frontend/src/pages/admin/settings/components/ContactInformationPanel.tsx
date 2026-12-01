@@ -1,6 +1,5 @@
 import { Field, FieldLabel, Input } from '@/common/components';
 import { formatPhone } from '@/common/utils';
-import { cn } from '@/lib/utils';
 
 import {
   isBlank,
@@ -113,19 +112,8 @@ export const ContactInformationPanel = () => {
             <Input
               id={inputId}
               type={type}
-              /* readOnly rather than disabled: the saved value still needs to
-               * read as content (and stay selectable / announced by screen
-               * readers) outside edit mode. `disabled` would also dim it to
-               * opacity-60, which the design does not do -- grey-150 on
-               * grey-400 is the whole uneditable treatment. */
-              readOnly={!isEditing}
-              className={cn(
-                !isEditing &&
-                  // cursor-not-allowed is on `disabled:` in the shared
-                  // Input, which readOnly never triggers -- so the
-                  // "you cannot type here" cue has to be set explicitly.
-                  'bg-grey-150 text-grey-400 cursor-not-allowed'
-              )}
+              disabled={!isEditing}
+              className="disabled:opacity-100 disabled:select-none"
               /* Figma dev note: "Empty fields display nothing in the text
                * field." A placeholder prompts you to type, so it belongs to
                * edit mode only -- outside it an unset field stays blank

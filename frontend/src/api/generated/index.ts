@@ -221,6 +221,8 @@ export type {
   GetAnnouncementsResponse,
   GetAnnouncementsResponses,
   GetBillingCostsData,
+  GetBillingCostsError,
+  GetBillingCostsErrors,
   GetBillingCostsResponse,
   GetBillingCostsResponses,
   GetDriverData,
