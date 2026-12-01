@@ -241,8 +241,6 @@ function NoteForm({
               disabled={busy}
               className={cn(
                 'text-m-p2 text-grey-500 font-normal',
-                'placeholder:text-[length:var(--text-p2)]',
-                'placeholder:leading-[var(--text-p2--line-height)]',
                 'placeholder:text-grey-400 placeholder:font-semibold',
                 'box-border min-h-[160px] w-full flex-1 resize-none bg-transparent px-3 py-3 outline-none',
                 'disabled:text-grey-400 disabled:cursor-not-allowed'
