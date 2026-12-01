@@ -212,6 +212,10 @@ export type AuthResponse = {
  */
 export type BillingCostsResponse = {
   /**
+   * All Time Cost
+   */
+  all_time_cost: number | null;
+  /**
    * Budget Amount
    */
   budget_amount: number | null;
@@ -251,6 +255,10 @@ export type BillingCostsResponse = {
    * Month To Date Cost
    */
   month_to_date_cost: number;
+  /**
+   * Monthly Credit Allowance
+   */
+  monthly_credit_allowance: number | null;
   /**
    * Project Id
    */
@@ -3432,9 +3440,24 @@ export type ValidateResetTokenResponse =
 export type GetBillingCostsData = {
   body?: never;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Include History
+     */
+    include_history?: boolean;
+  };
   url: '/api/billing/costs';
 };
+
+export type GetBillingCostsErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetBillingCostsError =
+  GetBillingCostsErrors[keyof GetBillingCostsErrors];
 
 export type GetBillingCostsResponses = {
   /**
