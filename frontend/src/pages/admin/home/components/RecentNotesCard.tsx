@@ -30,7 +30,7 @@ export function RecentNotesCard() {
   return (
     <Modal open={open} onOpenChange={setOpen}>
       <Card className="shadow-admin-bento min-h-0 overflow-hidden rounded-4xl p-0">
-        <CardHeader className="min-h-[60px] shrink-0 flex-row items-center justify-between gap-2 px-6 py-4">
+        <CardHeader className="shrink-0 flex-row items-center justify-between gap-2 px-6 pt-4 pb-1">
           <CardTitle>Recent Notes</CardTitle>
           <ModalTrigger asChild>
             <Button
@@ -68,7 +68,7 @@ export function RecentNotesCard() {
               {data.items.map((note) => (
                 <li
                   key={note.note_id}
-                  className={cn('px-6 py-4', !note.is_read && 'bg-grey-200')}
+                  className={cn('px-6 py-3', !note.is_read && 'bg-grey-200')}
                 >
                   <NoteFeedEntry note={note} cardPreview />
                 </li>
