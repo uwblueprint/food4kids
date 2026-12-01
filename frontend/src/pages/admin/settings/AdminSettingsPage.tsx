@@ -109,10 +109,6 @@ const SettingsPageHeader = () => {
         )}
       </div>
       <div className="flex items-center gap-6">
-        <div className="flex items-center gap-4">
-          <AnnouncementsBoard />
-        </div>
-        <Account />
         {isEditing ? (
           <BlockedButton
             onClick={save}
@@ -128,6 +124,10 @@ const SettingsPageHeader = () => {
             Edit settings
           </Button>
         )}
+        <div className="flex items-center gap-4">
+          <AnnouncementsBoard />
+        </div>
+        <Account />
       </div>
     </div>
   );
