@@ -11,6 +11,7 @@ import logging
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
@@ -25,7 +26,7 @@ from app.services.implementations.routing_spend_service import (
     RoutingSpendService,
 )
 from app.utilities.billing_client import BillingError
-from app.utilities.datetime_utils import now_local, now_utc
+from app.utilities.datetime_utils import app_timezone, now_local, now_utc
 
 pytestmark = pytest.mark.asyncio
 
@@ -225,11 +226,17 @@ class TestPendingCharges:
         self, maker: Any
     ) -> None:
         """The export's refresh time does not prove it covers earlier usage."""
-        as_of = now_utc() - timedelta(hours=2)
+        # Mid-month, so the charge a day back can't fall into last month.
+        now = datetime(2026, 6, 15, 12, tzinfo=app_timezone())
+        as_of = now - timedelta(hours=2)
         await _add_charge(maker, 50.0, as_of - EXPORT_LAG + timedelta(minutes=5))
         billing = FakeBilling(_summary(data_as_of=as_of))
 
-        assert not await _service(maker, billing).try_charge("t", 1, 30.01)
+        with patch(
+            "app.services.implementations.routing_spend_service.now_local",
+            return_value=now,
+        ):
+            assert not await _service(maker, billing).try_charge("t", 1, 30.01)
 
     async def test_charges_well_before_the_last_export_are_in_its_total(
         self, maker: Any

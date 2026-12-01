@@ -3,6 +3,7 @@ export type {
   AddressesTabState,
 } from './useAddressesTabState';
 export { useAddressesTabState } from './useAddressesTabState';
+export { addressPanelHref, useAddressPanelParam } from './useAddressPanelParam';
 export type { GroupsTabState } from './useGroupsTabState';
 export { useGroupsTabState } from './useGroupsTabState';
 export type {

@@ -84,6 +84,9 @@ async def get_routes(
     route_group_id: UUID | None = Query(
         None, description="Only routes in this route group"
     ),
+    location_id: UUID | None = Query(
+        None, description="Only routes with a stop at this location"
+    ),
     pagination: PaginationParams = Depends(get_pagination),
     session: AsyncSession = Depends(get_session),
     driver_id: UUID | None = Depends(resolve_route_list_driver_filter),
@@ -121,6 +124,7 @@ async def get_routes(
         driver_assignment_status,
         route_group_id,
         sort_by,
+        location_id,
     )
 
 

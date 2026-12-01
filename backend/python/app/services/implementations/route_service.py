@@ -81,6 +81,7 @@ class RouteService:
         sort_by: Literal[
             "group_name", "drive_date", "delivery_type", "status"
         ] = "drive_date",
+        location_id: UUID | None = None,
     ) -> PaginatedResponse[RouteWithDateRead]:
         """
         Get routes, filtered and paginated. Powers both the admin Routes tab
@@ -90,6 +91,8 @@ class RouteService:
             unassigned_only: Only routes with no driver_id.
             driver_id: Only routes assigned to this driver.
             route_group_id: Only routes in this group (the group side panel).
+            location_id: Only routes with a stop at this location (the address
+                side panel).
             start_date / end_date: Range over the group's drive_date.
             search: Case-insensitive substring of the assigned driver's full
                 name, the route's name, or its group's name, applied before
@@ -198,6 +201,15 @@ class RouteService:
 
         if route_group_id is not None:
             statement = statement.where(Route.route_group_id == route_group_id)
+
+        if location_id is not None:
+            statement = statement.where(
+                select(1)
+                .select_from(RouteStop)
+                .where(RouteStop.route_id == Route.route_id)
+                .where(RouteStop.location_id == location_id)
+                .exists()
+            )
 
         if search and search.strip():
             # Driver full name, the route's own name, and its group's name.

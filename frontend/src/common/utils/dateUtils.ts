@@ -29,6 +29,21 @@ export const formatShortDate = (isoDate: string): string => {
   return `${month}/${day}/${year.slice(-2)}`;
 };
 
+/** Format an ISO timestamp as "Oct 1, 2025 at 11:48 AM", in local time. */
+export const formatDateTimeAt = (value: string): string => {
+  const date = new Date(value);
+  const day = date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const time = date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `${day} at ${time}`;
+};
+
 /**
  * Format a local Date as "YYYY-MM-DD" without timezone conversion, for
  * building the API's naive datetime strings.

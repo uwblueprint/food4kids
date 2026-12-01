@@ -24,6 +24,7 @@ import {
 } from '@/common/components';
 import { useDebouncedValue } from '@/common/hooks/useDebouncedValue';
 import { cn } from '@/lib/utils';
+import { addressPanelHref } from '@/pages/admin/routes/hooks';
 
 import { NoteFeedEntry } from './NoteFeedEntry';
 
@@ -60,7 +61,10 @@ export function AllNotesModal() {
     markRead.reset();
     if (!note.is_read) markRead.mutate({ path: { note_id: note.note_id } });
   };
-  const hasRoute = Boolean(selectedNote && !isError && selectedNote.route_id);
+  const addressHref =
+    selectedNote && !isError
+      ? addressPanelHref(selectedNote.location_id, selectedNote.route_id)
+      : null;
   const email =
     !isError &&
     selectedNote?.author_role === 'driver' &&
@@ -246,15 +250,13 @@ export function AllNotesModal() {
         </fieldset>
       )}
       <ModalFooter className="flex-wrap justify-end">
-        {hasRoute ? (
+        {addressHref ? (
           <Button variant="secondary" asChild>
-            <Link to={`/admin/routes/${selectedNote?.route_id}`}>
-              View route
-            </Link>
+            <Link to={addressHref}>View address</Link>
           </Button>
         ) : (
           <Button variant="secondary" disabled>
-            View route
+            View address
           </Button>
         )}
         {email ? (
