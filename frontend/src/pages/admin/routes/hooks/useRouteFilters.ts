@@ -70,10 +70,14 @@ export interface UseRouteFiltersReturn {
  * filters and the open/toggle/apply/clear handlers; the consumer feeds
  * `appliedFilters` (via routeFiltersToQuery) into its own list query.
  */
-export function useRouteFilters(): UseRouteFiltersReturn {
+export function useRouteFilters(
+  /** Filters applied on first render, e.g. from a deep link. */
+  initialFilters?: Partial<RouteFilterState>
+): UseRouteFiltersReturn {
   const [filterOpen, setFilterOpen] = useState(false);
-  const [appliedFilters, setAppliedFilters] =
-    useState<RouteFilterState>(emptyFilters());
+  const [appliedFilters, setAppliedFilters] = useState<RouteFilterState>(
+    () => ({ ...emptyFilters(), ...initialFilters })
+  );
   const [draftFilters, setDraftFilters] =
     useState<RouteFilterState>(emptyFilters());
   const { data: systemSettings } = useSystemSettings();
