@@ -23,8 +23,11 @@ import {
 import { formatPhone, formatShortDate, orDash } from '@/common/utils';
 
 import type { AddressesTabState } from '../hooks';
+import { useAddressPanelParam } from '../hooks';
 import { AddressActionsCell } from './AddressActionsCell';
+import { AddressPanel } from './AddressPanel';
 import { EmptyState } from './EmptyState';
+import { RowActionCell } from './RowActionCell';
 import { StatusHeader } from './StatusHeader';
 
 const STATUSES: LocationStatusEnum[] = ['Active', 'Unscheduled', 'Inactive'];
@@ -139,6 +142,7 @@ export function RouteAddressesTab({
   clearDraft,
   handleApply,
 }: RouteAddressesTabProps) {
+  const { locationId, openAddress, closeAddress } = useAddressPanelParam();
   const columns = useMemo<Column<LocationRead>[]>(
     () =>
       COLUMNS.map((col) => {
@@ -159,7 +163,9 @@ export function RouteAddressesTab({
             render: (row: LocationRead) => (
               <div className="flex items-center justify-between gap-10">
                 <span>{row.status}</span>
-                <AddressActionsCell row={row} />
+                <RowActionCell>
+                  <AddressActionsCell row={row} />
+                </RowActionCell>
               </div>
             ),
           };
@@ -184,6 +190,10 @@ export function RouteAddressesTab({
         getRowKey={(r) => r.location_id}
         sort={sort}
         onSortChange={toggleSort}
+        onRowClick={(r) => openAddress(r.location_id)}
+        getRowClassName={(r) =>
+          r.location_id === locationId ? 'bg-blue-50' : undefined
+        }
         emptyState={
           <EmptyState
             title="No addresses yet"
@@ -245,6 +255,14 @@ export function RouteAddressesTab({
           </ModalFooter>
         </ModalContent>
       </Modal>
+
+      {locationId && (
+        <AddressPanel
+          key={locationId}
+          locationId={locationId}
+          onClose={closeAddress}
+        />
+      )}
     </>
   );
 }

@@ -1735,6 +1735,236 @@
         "title": "LocationCreate",
         "type": "object"
       },
+      "LocationDetailRead": {
+        "description": "GET /locations/{location_id}: LocationRead plus the extras the address\nside panel shows. Kept off LocationRead so the paginated list doesn't pay\nfor these per row.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "assigned_route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Route"
+          },
+          "contact_name": {
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "custom_fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Custom Fields",
+            "type": "object"
+          },
+          "deliveries_this_year": {
+            "default": 0,
+            "title": "Deliveries This Year",
+            "type": "integer"
+          },
+          "delivery_type": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Delivery Type",
+            "type": "string"
+          },
+          "dietary_restrictions": {
+            "default": "",
+            "title": "Dietary Restrictions",
+            "type": "string"
+          },
+          "guardian_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardian Name"
+          },
+          "halal": {
+            "default": false,
+            "title": "Halal",
+            "type": "boolean"
+          },
+          "has_future_route": {
+            "default": false,
+            "title": "Has Future Route",
+            "type": "boolean"
+          },
+          "in_roster": {
+            "default": true,
+            "title": "In Roster",
+            "type": "boolean"
+          },
+          "last_delivery_date": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Delivery Date"
+          },
+          "latest_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Note"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "location_group_id": {
+            "format": "uuid",
+            "title": "Location Group Id",
+            "type": "string"
+          },
+          "location_group_name": {
+            "title": "Location Group Name",
+            "type": "string"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "most_assigned_driver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Most Assigned Driver"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note_chain_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Chain Id"
+          },
+          "num_boxes": {
+            "default": 0,
+            "title": "Num Boxes",
+            "type": "integer"
+          },
+          "num_children": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Num Children",
+            "type": "integer"
+          },
+          "phone_primary": {
+            "title": "Phone Primary",
+            "type": "string"
+          },
+          "phone_secondary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Secondary"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LocationStatusEnum",
+            "readOnly": true
+          },
+          "total_deliveries": {
+            "default": 0,
+            "title": "Total Deliveries",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "location_group_id",
+          "name",
+          "contact_name",
+          "address",
+          "phone_primary",
+          "delivery_type",
+          "location_id",
+          "location_group_name",
+          "status"
+        ],
+        "title": "LocationDetailRead",
+        "type": "object"
+      },
       "LocationGroup": {
         "additionalProperties": false,
         "description": "Location group model",
@@ -6608,7 +6838,7 @@
         ]
       },
       "get": {
-        "description": "Get a single location by ID",
+        "description": "Get a single location by ID, with the address side panel's extras",
         "operationId": "get_location",
         "parameters": [
           {
@@ -6627,7 +6857,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LocationRead"
+                  "$ref": "#/components/schemas/LocationDetailRead"
                 }
               }
             },
@@ -8078,6 +8308,25 @@
               ],
               "description": "Only routes in this route group",
               "title": "Route Group Id"
+            }
+          },
+          {
+            "description": "Only routes with a stop at this location",
+            "in": "query",
+            "name": "location_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only routes with a stop at this location",
+              "title": "Location Id"
             }
           },
           {

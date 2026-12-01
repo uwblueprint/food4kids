@@ -3,7 +3,7 @@ import logging
 import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar
 from uuid import UUID
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, select
 
+from app.models.driver import Driver
 from app.models.enum import (
     LocationStatusEnum,
     NotePermission,
@@ -29,6 +30,7 @@ from app.models.location import (
     DuplicateGroup,
     Location,
     LocationCreate,
+    LocationDetailRead,
     LocationImportEntry,
     LocationImportPreview,
     LocationImportResult,
@@ -47,6 +49,7 @@ from app.models.route_snapshot import RouteSnapshot
 from app.models.route_stop import RouteStop
 from app.models.route_stop_snapshot import RouteStopSnapshot
 from app.models.system_settings import ImportField
+from app.models.user import User
 from app.schemas.pagination import PaginatedResponse, PaginationParams
 from app.services.implementations.location_import_validation import (
     collect_field_alerts,
@@ -59,6 +62,7 @@ from app.services.implementations.location_import_validation import (
     present_str,
     try_normalize_phone,
 )
+from app.utilities.boxes import compute_boxes, resolve_children_per_box
 from app.utilities.datetime_utils import today_local
 from app.utilities.google_maps_client import GeocodeResult, GoogleMapsClient
 from app.utilities.pagination import paginate_query
@@ -200,6 +204,70 @@ class LocationService:
             latest_note=(
                 latest_notes.get(location.note_chain_id)
                 if location.note_chain_id
+                else None
+            ),
+        )
+
+    async def get_location_detail_by_id(
+        self, session: AsyncSession, location_id: UUID
+    ) -> LocationDetailRead:
+        """LocationRead plus the address side panel's extras."""
+        read = await self.get_location_read_by_id(session, location_id)
+        location = await self.get_location_by_id(session, location_id)
+
+        # Same "delivered" rule as load_delivery_aggregates, so this year's
+        # count can never exceed the lifetime total.
+        year_start = date(today_local().year, 1, 1)
+        deliveries_this_year = (
+            await session.execute(
+                select(func.count())
+                .select_from(RouteStop)
+                .join(
+                    RouteStopSnapshot,
+                    RouteStopSnapshot.route_stop_id == RouteStop.route_stop_id,  # type: ignore[arg-type]
+                )
+                .join(Route, Route.route_id == RouteStop.route_id)  # type: ignore[arg-type]
+                .join(
+                    RouteGroup,
+                    RouteGroup.route_group_id == Route.route_group_id,  # type: ignore[arg-type]
+                )
+                .where(RouteStop.location_id == location_id)
+                .where(RouteGroup.drive_date >= year_start)
+            )
+        ).scalar_one()
+
+        # Completed = frozen route, as in RouteService.get_suggested_driver.
+        driver_row = (
+            await session.execute(
+                select(User.first_name, User.last_name)
+                .select_from(RouteStop)
+                .join(Route, Route.route_id == RouteStop.route_id)  # type: ignore[arg-type]
+                .join(RouteSnapshot, RouteSnapshot.route_id == Route.route_id)  # type: ignore[arg-type]
+                .join(
+                    RouteGroup,
+                    RouteGroup.route_group_id == Route.route_group_id,  # type: ignore[arg-type]
+                )
+                .join(Driver, Driver.driver_id == Route.driver_id)  # type: ignore[arg-type]
+                .join(User, User.user_id == Driver.user_id)  # type: ignore[arg-type]
+                .where(RouteStop.location_id == location_id)
+                .group_by(col(Route.driver_id), User.first_name, User.last_name)
+                .order_by(
+                    func.count().desc(),
+                    func.max(RouteGroup.drive_date).desc(),
+                )
+                .limit(1)
+            )
+        ).first()
+
+        children_per_box = await resolve_children_per_box(session)
+        return LocationDetailRead(
+            **read.model_dump(exclude={"status"}),
+            updated_at=location.updated_at,
+            num_boxes=compute_boxes(location.num_children, children_per_box),
+            deliveries_this_year=deliveries_this_year,
+            most_assigned_driver=(
+                f"{driver_row.first_name} {driver_row.last_name}"
+                if driver_row
                 else None
             ),
         )

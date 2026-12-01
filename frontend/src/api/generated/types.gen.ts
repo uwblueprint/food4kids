@@ -1000,6 +1000,131 @@ export type LocationCreate = {
 };
 
 /**
+ * LocationDetailRead
+ *
+ * GET /locations/{location_id}: LocationRead plus the extras the address
+ * side panel shows. Kept off LocationRead so the paginated list doesn't pay
+ * for these per row.
+ */
+export type LocationDetailRead = {
+  /**
+   * Address
+   */
+  address: string;
+  /**
+   * Assigned Route
+   */
+  assigned_route?: string | null;
+  /**
+   * Contact Name
+   */
+  contact_name: string;
+  /**
+   * Custom Fields
+   */
+  custom_fields?: {
+    [key: string]: string;
+  };
+  /**
+   * Deliveries This Year
+   */
+  deliveries_this_year?: number;
+  /**
+   * Delivery Type
+   */
+  delivery_type: string;
+  /**
+   * Dietary Restrictions
+   */
+  dietary_restrictions?: string;
+  /**
+   * Guardian Name
+   */
+  guardian_name?: string | null;
+  /**
+   * Halal
+   */
+  halal?: boolean;
+  /**
+   * Has Future Route
+   */
+  has_future_route?: boolean;
+  /**
+   * In Roster
+   */
+  in_roster?: boolean;
+  /**
+   * Last Delivery Date
+   */
+  last_delivery_date?: string | null;
+  /**
+   * Latest Note
+   */
+  latest_note?: string | null;
+  /**
+   * Latitude
+   */
+  latitude?: number | null;
+  /**
+   * Location Group Id
+   */
+  location_group_id: string;
+  /**
+   * Location Group Name
+   */
+  location_group_name: string;
+  /**
+   * Location Id
+   */
+  location_id: string;
+  /**
+   * Longitude
+   */
+  longitude?: number | null;
+  /**
+   * Most Assigned Driver
+   */
+  most_assigned_driver?: string | null;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Note Chain Id
+   */
+  note_chain_id?: string | null;
+  /**
+   * Num Boxes
+   */
+  num_boxes?: number;
+  /**
+   * Num Children
+   */
+  num_children?: number;
+  /**
+   * Phone Primary
+   */
+  phone_primary: string;
+  /**
+   * Phone Secondary
+   */
+  phone_secondary?: string | null;
+  /**
+   * Place Id
+   */
+  place_id?: string | null;
+  readonly status: LocationStatusEnum;
+  /**
+   * Total Deliveries
+   */
+  total_deliveries?: number;
+  /**
+   * Updated At
+   */
+  updated_at?: string | null;
+};
+
+/**
  * LocationGroup
  *
  * Location group model
@@ -2840,6 +2965,130 @@ export type DriverReadWritable = {
 };
 
 /**
+ * LocationDetailRead
+ *
+ * GET /locations/{location_id}: LocationRead plus the extras the address
+ * side panel shows. Kept off LocationRead so the paginated list doesn't pay
+ * for these per row.
+ */
+export type LocationDetailReadWritable = {
+  /**
+   * Address
+   */
+  address: string;
+  /**
+   * Assigned Route
+   */
+  assigned_route?: string | null;
+  /**
+   * Contact Name
+   */
+  contact_name: string;
+  /**
+   * Custom Fields
+   */
+  custom_fields?: {
+    [key: string]: string;
+  };
+  /**
+   * Deliveries This Year
+   */
+  deliveries_this_year?: number;
+  /**
+   * Delivery Type
+   */
+  delivery_type: string;
+  /**
+   * Dietary Restrictions
+   */
+  dietary_restrictions?: string;
+  /**
+   * Guardian Name
+   */
+  guardian_name?: string | null;
+  /**
+   * Halal
+   */
+  halal?: boolean;
+  /**
+   * Has Future Route
+   */
+  has_future_route?: boolean;
+  /**
+   * In Roster
+   */
+  in_roster?: boolean;
+  /**
+   * Last Delivery Date
+   */
+  last_delivery_date?: string | null;
+  /**
+   * Latest Note
+   */
+  latest_note?: string | null;
+  /**
+   * Latitude
+   */
+  latitude?: number | null;
+  /**
+   * Location Group Id
+   */
+  location_group_id: string;
+  /**
+   * Location Group Name
+   */
+  location_group_name: string;
+  /**
+   * Location Id
+   */
+  location_id: string;
+  /**
+   * Longitude
+   */
+  longitude?: number | null;
+  /**
+   * Most Assigned Driver
+   */
+  most_assigned_driver?: string | null;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Note Chain Id
+   */
+  note_chain_id?: string | null;
+  /**
+   * Num Boxes
+   */
+  num_boxes?: number;
+  /**
+   * Num Children
+   */
+  num_children?: number;
+  /**
+   * Phone Primary
+   */
+  phone_primary: string;
+  /**
+   * Phone Secondary
+   */
+  phone_secondary?: string | null;
+  /**
+   * Place Id
+   */
+  place_id?: string | null;
+  /**
+   * Total Deliveries
+   */
+  total_deliveries?: number;
+  /**
+   * Updated At
+   */
+  updated_at?: string | null;
+};
+
+/**
  * LocationImportResult
  *
  * What POST /locations/import returns: what it actually did.
@@ -4217,7 +4466,7 @@ export type GetLocationResponses = {
   /**
    * Successful Response
    */
-  200: LocationRead;
+  200: LocationDetailRead;
 };
 
 export type GetLocationResponse =
@@ -4951,6 +5200,12 @@ export type GetRoutesData = {
      * Only routes in this route group
      */
     route_group_id?: string | null;
+    /**
+     * Location Id
+     *
+     * Only routes with a stop at this location
+     */
+    location_id?: string | null;
     /**
      * Page
      *

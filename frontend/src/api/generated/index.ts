@@ -353,6 +353,8 @@ export type {
   JobEnqueueResponse,
   JobRead,
   LocationCreate,
+  LocationDetailRead,
+  LocationDetailReadWritable,
   LocationGroup,
   LocationGroupCreate,
   LocationGroupRead,

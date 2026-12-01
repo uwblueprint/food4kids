@@ -545,3 +545,39 @@ async def test_default_series_window_follows_local_month_not_utc(
     assert response.status_code == 200
     newest = response.json()[-1]
     assert (newest["year"], newest["month"]) == (2026, 8)
+
+
+# ---------------------------------------------------------------------------
+# A location's detail counts the same deliveries
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_location_detail_counts_this_years_deliveries_and_top_driver(
+    async_client: AsyncClient, test_session: AsyncSession
+) -> None:
+    alice = await _make_driver(test_session, "alice")
+    bob = await _make_driver(test_session, "bob")
+    (location,) = await _make_locations(test_session, 1)
+
+    await _add_route(test_session, date(2025, 12, 31), [location], alice.driver_id)
+    await _add_route(test_session, date(2026, 1, 1), [location], alice.driver_id)
+    await _add_route(test_session, date(2026, 3, 1), [location], bob.driver_id)
+    # Not frozen, so neither a delivery nor a vote for bob.
+    await _add_route(
+        test_session, date(2026, 7, 1), [location], bob.driver_id, frozen=False
+    )
+
+    with patch(
+        "app.services.implementations.location_service.today_local",
+        return_value=date(2026, 6, 15),
+    ):
+        response = await async_client.get(f"/locations/{location.location_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_deliveries"] == 3
+    assert body["deliveries_this_year"] == 2
+    assert body["most_assigned_driver"] == "Alice Driver"
+    assert body["num_boxes"] >= 1
+    assert body["updated_at"] is not None

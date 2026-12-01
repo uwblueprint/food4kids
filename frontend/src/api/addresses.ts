@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
   deleteLocationMutation,
+  getLocationOptions,
   getLocationsOptions,
   getLocationsQueryKey,
 } from './generated/@tanstack/react-query.gen';
@@ -19,6 +20,11 @@ export function useAddresses(query?: GetLocationsData['query']) {
     ...getLocationsOptions({ query }),
     placeholderData: (prev) => prev,
   });
+}
+
+/** GET /locations/{location_id}: one address with the side panel's extras. */
+export function useAddress(locationId: string) {
+  return useQuery(getLocationOptions({ path: { location_id: locationId } }));
 }
 
 /** DELETE /locations/{location_id}. Invalidates the locations list. */
