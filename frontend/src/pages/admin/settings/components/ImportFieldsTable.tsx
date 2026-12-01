@@ -116,7 +116,7 @@ const ImportFieldRow = ({
   const deletable = isDeletable(field);
   const builtin = Boolean(field.builtin);
   const readOnly = !isEditing;
-  // Grey, not faded: the disabled Dropdown's opacity-60 would wash it out.
+  // Keep the grey text at full opacity when the input or dropdown is disabled.
   const greyed = 'bg-grey-150 text-grey-400 disabled:opacity-100';
   const cellDisabled = cn(readOnly && [greyed, 'select-none']);
   // Hints only while editing: read-only, every control is already locked.
@@ -135,6 +135,7 @@ const ImportFieldRow = ({
             value={field.label ?? ''}
             placeholder="Enter a field name"
             disabled={readOnly}
+            // Built-in names stay locked even when custom names become editable.
             readOnly={builtin}
             className={cn(
               readOnly && 'select-none',

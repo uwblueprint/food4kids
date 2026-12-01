@@ -40,6 +40,8 @@ const NUMERIC_SETTINGS: NumericSetting[] = [
   },
 ];
 
+const DISABLED_INPUT_STYLE = 'disabled:opacity-100 disabled:select-none';
+
 const NumericRow = ({ setting }: { setting: NumericSetting }) => {
   const { isEditing, getField, setField, isEdited, fieldErrors } =
     useSettingsForm();
@@ -68,11 +70,12 @@ const NumericRow = ({ setting }: { setting: NumericSetting }) => {
         disabled={!isEditing}
         className={cn(
           'text-center',
+          DISABLED_INPUT_STYLE,
           isEditing
             ? 'w-16'
             : // Figma's read-only Text Box: 41x32, r8. No side padding: the
               // text is centred, so it only costs room for digits.
-              'h-8 w-[41px] rounded-[8px] px-0 py-2 leading-4 select-none disabled:opacity-100'
+              'h-8 w-[41px] rounded-[8px] px-0 py-2 leading-4'
         )}
         wrapperClassName="items-end"
         error={error}
@@ -129,7 +132,7 @@ const TextRow = ({
       <Input
         id={`settings-${settingKey}`}
         disabled={!isEditing}
-        className="disabled:opacity-100 disabled:select-none"
+        className={DISABLED_INPUT_STYLE}
         placeholder={isEditing ? placeholder : undefined}
         error={error}
         value={format ? format(stored) : stored}
