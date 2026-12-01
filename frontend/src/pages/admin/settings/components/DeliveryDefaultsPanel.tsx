@@ -65,14 +65,14 @@ const NumericRow = ({ setting }: { setting: NumericSetting }) => {
         type={isEditing ? 'number' : 'text'}
         min={setting.min}
         aria-label={setting.label}
-        readOnly={!isEditing}
+        disabled={!isEditing}
         className={cn(
           'text-center',
           isEditing
             ? 'w-16'
             : // Figma's read-only Text Box: 41x32, r8. No side padding: the
               // text is centred, so it only costs room for digits.
-              'bg-grey-150 text-grey-400 h-8 w-[41px] rounded-[8px] px-0 py-2 leading-4'
+              'h-8 w-[41px] rounded-[8px] px-0 py-2 leading-4 select-none disabled:opacity-100'
         )}
         wrapperClassName="items-end"
         error={error}
@@ -128,8 +128,8 @@ const TextRow = ({
       </div>
       <Input
         id={`settings-${settingKey}`}
-        readOnly={!isEditing}
-        className={cn(!isEditing && 'bg-grey-150 text-grey-400')}
+        disabled={!isEditing}
+        className="disabled:opacity-100 disabled:select-none"
         placeholder={isEditing ? placeholder : undefined}
         error={error}
         value={format ? format(stored) : stored}
@@ -189,7 +189,7 @@ const DeliveryTypesRow = () => {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className={cn('flex flex-wrap gap-2', !isEditing && 'select-none')}>
         {types.map((type) => (
           <Tag
             key={type}
