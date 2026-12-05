@@ -181,7 +181,7 @@ export function CalendarWidget() {
             type="button"
             aria-label="Open calendar"
             onClick={() => setIsDatePickerOpen(true)}
-            className={ICON_BUTTON_CLASS}
+            className={cn(ICON_BUTTON_CLASS, '-translate-y-0.5')}
           >
             <CalendarIcon className="size-5" />
           </button>
