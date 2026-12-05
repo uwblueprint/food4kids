@@ -19,6 +19,7 @@ class SchedulerService:
         self.logger = logger
         self.scheduler: BackgroundScheduler | None = None
         self._is_running = False
+        self._loop: asyncio.AbstractEventLoop | None = None
         # Get timezone from settings
         self.timezone = ZoneInfo(settings.scheduler_timezone)
 
@@ -27,6 +28,9 @@ class SchedulerService:
         if self._is_running:
             self.logger.warning("Scheduler is already running")
             return
+
+        # jobs run on main loop to use pooled db connections
+        self._loop = asyncio.get_running_loop()
 
         # Pass timezone to scheduler (applies to all jobs)
         self.scheduler = BackgroundScheduler(timezone=self.timezone)
@@ -39,7 +43,7 @@ class SchedulerService:
         if not self._is_running or self.scheduler is None:
             return
 
-        self.scheduler.shutdown(wait=True)
+        self.scheduler.shutdown(wait=False)
         self._is_running = False
         self.logger.info("Scheduler stopped")
 
@@ -71,13 +75,10 @@ class SchedulerService:
         if asyncio.iscoroutinefunction(func):
 
             def async_wrapper() -> None:
-                # Create new event loop for the background thread
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-                try:
-                    loop.run_until_complete(func())
-                finally:
-                    loop.close()
+                # Use main loop for cron jobs
+                assert self._loop is not None
+                future = asyncio.run_coroutine_threadsafe(func(), self._loop)
+                future.result()
 
             wrapped_func = async_wrapper
         else:
