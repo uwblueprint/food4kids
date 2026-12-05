@@ -1684,7 +1684,7 @@ export const getLocationQueryKey = (options: Options<GetLocationData>) =>
 /**
  * Get Location
  *
- * Get a single location by ID
+ * Get a single location by ID, with the address side panel's extras
  */
 export const getLocationOptions = (options: Options<GetLocationData>) =>
   queryOptions<

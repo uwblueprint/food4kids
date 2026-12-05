@@ -1,6 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
-import type { RouteWithDateRead } from '@/api/generated/types.gen';
+import type {
+  DriverAssignmentStatusEnum,
+  RouteStatusEnum,
+  RouteWithDateRead,
+} from '@/api/generated/types.gen';
 import { useRoutes } from '@/api/routes';
 import type {
   UsePaginationReturn,
@@ -40,9 +45,54 @@ export interface RoutesTabState
   dismissBanner: () => void;
 }
 
+/** Query params a link can use to open the Routes tab pre-filtered. */
+export const ROUTE_FILTER_PARAMS = {
+  driverStatus: 'driver_status',
+  routeStatus: 'route_status',
+} as const;
+
+const DRIVER_STATUSES: readonly DriverAssignmentStatusEnum[] = [
+  'Assigned',
+  'Unassigned',
+];
+const ROUTE_STATUSES: readonly RouteStatusEnum[] = ['Upcoming', 'Completed'];
+
+function readParam<T extends string>(
+  params: URLSearchParams,
+  key: string,
+  allowed: readonly T[]
+): Set<T> {
+  return new Set(
+    params.getAll(key).filter((v): v is T => allowed.includes(v as T))
+  );
+}
+
 export function useRoutesTabState(): RoutesTabState {
   const search = useSearch();
-  const filters = useRouteFilters();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Deep-link filters (e.g. the homepage Unassigned card's "View all") seed
+  // the applied filters once. The params are then dropped from the URL so a
+  // refresh after the reader clears them doesn't bring them back.
+  const [initialFilters] = useState(() => ({
+    driverStatuses: readParam(
+      searchParams,
+      ROUTE_FILTER_PARAMS.driverStatus,
+      DRIVER_STATUSES
+    ),
+    routeStatuses: readParam(
+      searchParams,
+      ROUTE_FILTER_PARAMS.routeStatus,
+      ROUTE_STATUSES
+    ),
+  }));
+  const filters = useRouteFilters(initialFilters);
+  useEffect(() => {
+    const keys = Object.values(ROUTE_FILTER_PARAMS);
+    if (!keys.some((k) => searchParams.has(k))) return;
+    const next = new URLSearchParams(searchParams);
+    keys.forEach((k) => next.delete(k));
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   // Debounced so the server query fires once typing pauses. Filters by driver

@@ -20,6 +20,7 @@ from app.models import get_session
 from app.models.enum import LocationStatusEnum
 from app.models.location import (
     LocationCreate,
+    LocationDetailRead,
     LocationImportPreview,
     LocationImportResult,
     LocationRead,
@@ -91,18 +92,18 @@ async def get_locations(
         ) from ve
 
 
-@router.get("/{location_id}", response_model=LocationRead)
+@router.get("/{location_id}", response_model=LocationDetailRead)
 async def get_location(
     location_id: UUID,
     session: AsyncSession = Depends(get_session),
     location_service: LocationService = Depends(get_location_service),
     _auth: bool = Depends(require_admin),
-) -> LocationRead:
+) -> LocationDetailRead:
     """
-    Get a single location by ID
+    Get a single location by ID, with the address side panel's extras
     """
     try:
-        return await location_service.get_location_read_by_id(session, location_id)
+        return await location_service.get_location_detail_by_id(session, location_id)
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -300,6 +300,18 @@ class LocationRead(LocationBase):
         return LocationStatusEnum.INACTIVE
 
 
+class LocationDetailRead(LocationRead):
+    """GET /locations/{location_id}: LocationRead plus the extras the address
+    side panel shows. Kept off LocationRead so the paginated list doesn't pay
+    for these per row."""
+
+    updated_at: datetime | None = None
+    num_boxes: int = 0
+    deliveries_this_year: int = 0
+    # Driver on the most completed routes stopping here; most recent wins a tie.
+    most_assigned_driver: str | None = None
+
+
 class LocationImportResult(SQLModel):
     """What POST /locations/import returns: what it actually did."""
 

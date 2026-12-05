@@ -3631,13 +3631,15 @@ class TestRouteRoutes:
         assert u.json()["items"][0]["driver_id"] is None
 
     @pytest.mark.asyncio
-    async def test_get_routes_filters_by_route_group(
+    async def test_get_routes_filters_by_route_group_and_location(
         self,
         async_client: AsyncClient,
         test_session: AsyncSession,
         test_route_group: Any,
+        test_location_group: Any,
     ) -> None:
-        """route_group_id narrows to that group's routes; omitted, returns all."""
+        """route_group_id narrows to that group's routes, location_id to routes
+        stopping there; omitted, returns all."""
         other_group = RouteGroup(name="Other", drive_date=test_route_group.drive_date)
         test_session.add(other_group)
         await test_session.flush()
@@ -3656,6 +3658,32 @@ class TestRouteRoutes:
             "/routes", params={"route_group_id": str(test_route_group.route_group_id)}
         )
         assert {r["route_id"] for r in scoped.json()["items"]} == {str(mine.route_id)}
+
+        location = Location(
+            location_group_id=test_location_group.location_group_id,
+            name="Stop",
+            contact_name="Stop",
+            address="1 Stop St",
+            phone_primary="tel:+1-519-576-0000",
+            delivery_type="Family",
+        )
+        test_session.add(location)
+        await test_session.flush()
+        test_session.add(
+            RouteStop(
+                route_id=theirs.route_id,
+                location_id=location.location_id,
+                stop_number=1,
+            )
+        )
+        await test_session.commit()
+
+        by_location = await async_client.get(
+            "/routes", params={"location_id": str(location.location_id)}
+        )
+        assert {r["route_id"] for r in by_location.json()["items"]} == {
+            str(theirs.route_id)
+        }
 
         unscoped = await async_client.get("/routes")
         unscoped_ids = {r["route_id"] for r in unscoped.json()["items"]}

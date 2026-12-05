@@ -28,7 +28,10 @@ import { Button } from '@/common/components';
 import { formatPhone, orDash } from '@/common/utils';
 import { cn } from '@/lib/utils';
 
+import { useAddressPanelParam } from '../hooks';
+import { AddressPanel } from './AddressPanel';
 import { AddStopModal } from './AddStopModal';
+import { RowActionCell } from './RowActionCell';
 import { StopActionsCell } from './StopActionsCell';
 import { StopNotesCell } from './StopNotesCell';
 
@@ -47,6 +50,9 @@ interface SortableStopRowProps {
   disabled: boolean;
   /** Just-added row: tinted background + filled badge until dismissed. */
   highlighted: boolean;
+  /** Its address panel is open. */
+  selected: boolean;
+  onOpen: () => void;
 }
 
 function SortableStopRow({
@@ -58,6 +64,8 @@ function SortableStopRow({
   locationIds,
   disabled,
   highlighted,
+  selected,
+  onOpen,
 }: SortableStopRowProps) {
   const {
     attributes,
@@ -80,28 +88,39 @@ function SortableStopRow({
       ref={setNodeRef}
       style={style}
       className={cn(
-        'group bg-white transition-colors duration-500',
-        highlighted && 'bg-blue-50',
+        'group hover:bg-grey-150 focus-visible:bg-grey-150 cursor-pointer bg-white transition-colors duration-500 outline-none',
+        (highlighted || selected) && 'bg-blue-50',
         isDragging && 'relative z-10 shadow-md'
       )}
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
     >
       <td className={cn(cell, 'w-8 pr-0')}>
-        <button
-          type="button"
-          aria-label="Drag to reorder"
-          className={cn(
-            'text-grey-400 flex size-6 items-center justify-center transition-opacity',
-            // Reveal the handle only on row hover / keyboard focus (or while
-            // dragging), so it isn't a permanent fixture on every row.
-            'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
-            isDragging && 'opacity-100',
-            disabled ? 'cursor-not-allowed opacity-40' : 'cursor-grab'
-          )}
-          {...attributes}
-          {...listeners}
-        >
-          <GripVertical className="size-4" />
-        </button>
+        <RowActionCell>
+          <button
+            type="button"
+            aria-label="Drag to reorder"
+            className={cn(
+              'text-grey-400 flex size-6 items-center justify-center transition-opacity',
+              // Reveal the handle only on row hover / keyboard focus (or while
+              // dragging), so it isn't a permanent fixture on every row.
+              'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
+              isDragging && 'opacity-100',
+              disabled ? 'cursor-not-allowed opacity-40' : 'cursor-grab'
+            )}
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical className="size-4" />
+          </button>
+        </RowActionCell>
       </td>
       <td className={cn(cell, 'w-10')}>
         <span
@@ -120,17 +139,21 @@ function SortableStopRow({
       </td>
       <td className={cell}>{stop.boxes}</td>
       <td className={cell}>
-        <StopNotesCell noteChainId={stop.note_chain_id} />
+        <RowActionCell>
+          <StopNotesCell noteChainId={stop.note_chain_id} />
+        </RowActionCell>
       </td>
       <td className={cn(cell, 'w-10 text-right')}>
-        <StopActionsCell
-          routeId={routeId}
-          routeName={routeName}
-          routeGroupId={routeGroupId}
-          locationIds={locationIds}
-          stopLocationId={stop.location_id}
-          stopAddress={stop.address}
-        />
+        <RowActionCell>
+          <StopActionsCell
+            routeId={routeId}
+            routeName={routeName}
+            routeGroupId={routeGroupId}
+            locationIds={locationIds}
+            stopLocationId={stop.location_id}
+            stopAddress={stop.address}
+          />
+        </RowActionCell>
       </td>
     </tr>
   );
@@ -149,6 +172,7 @@ export function StopsTable({ route }: StopsTableProps) {
   const [stops, setStops] = useState<RouteStopDetailRead[]>(serverStops);
   const [syncedStops, setSyncedStops] = useState(route.stops);
   const [addOpen, setAddOpen] = useState(false);
+  const { locationId, openAddress, closeAddress } = useAddressPanelParam();
   // Location id of the most recently added stop; its row/badge flash
   // highlighted for 2s after the add, then fade back to normal.
   const [addedLocationId, setAddedLocationId] = useState<string | null>(null);
@@ -276,6 +300,8 @@ export function StopsTable({ route }: StopsTableProps) {
                         locationIds={locationIds}
                         disabled={isPending}
                         highlighted={stop.location_id === addedLocationId}
+                        selected={stop.location_id === locationId}
+                        onOpen={() => openAddress(stop.location_id)}
                       />
                     ))}
                   </SortableContext>
@@ -294,6 +320,14 @@ export function StopsTable({ route }: StopsTableProps) {
         deliveryType={route.delivery_type}
         onAdded={handleStopAdded}
       />
+
+      {locationId && (
+        <AddressPanel
+          key={locationId}
+          locationId={locationId}
+          onClose={closeAddress}
+        />
+      )}
     </section>
   );
 }
