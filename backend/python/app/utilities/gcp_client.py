@@ -33,8 +33,7 @@ class GCPStorageClient:
         self.logger = logger
 
         credentials, project = google.auth.default(scopes=SCOPES)
-        signer_email = getattr(credentials, "service_account_email", None)
-        if not signer_email:
+        if not getattr(credentials, "service_account_email", None):
             raise GCSStorageError(
                 "Application Default Credentials did not resolve to a service "
                 "account, so signed URLs cannot be issued. On Cloud Run, attach a "
@@ -43,7 +42,6 @@ class GCPStorageClient:
             )
 
         self._credentials = credentials
-        self._signer_email: str = signer_email
         self.client = storage.Client(credentials=credentials, project=project)
         self.bucket = self.client.bucket(bucket_name)
 
@@ -68,8 +66,11 @@ class GCPStorageClient:
                 "Credentials refreshed without yielding an access token, so the "
                 "URL cannot be signed."
             )
+        # Read only after the refresh: metadata-server credentials report the
+        # placeholder "default" until their first refresh fills in the email.
+        signer_email: str = self._credentials.service_account_email  # type: ignore[attr-defined]
         return {
-            "service_account_email": self._signer_email,
+            "service_account_email": signer_email,
             "access_token": token,
         }
 
