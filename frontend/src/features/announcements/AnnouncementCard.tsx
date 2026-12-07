@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import EditIcon from '@/assets/icons/edit.svg?react';
 import MoreVerticalIcon from '@/assets/icons/more-vertical.svg?react';
@@ -38,6 +38,26 @@ export function AnnouncementCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const isNew = isAnnouncementNew(announcement);
   const isEdited = isAnnouncementEdited(announcement);
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [isClamped, setIsClamped] = useState(false);
+  const [prevMessage, setPrevMessage] = useState(announcement.message);
+
+  // Collapse after an edit so the overflow check below runs again.
+  if (prevMessage !== announcement.message) {
+    setPrevMessage(announcement.message);
+    setExpanded(false);
+  }
+
+  useEffect(() => {
+    const el = messageRef.current;
+    if (!el || expanded) return;
+    const measure = () => setIsClamped(el.scrollHeight > el.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [announcement.message, expanded]);
 
   return (
     <article
@@ -50,7 +70,7 @@ export function AnnouncementCard({
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-left">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-h2 text-grey-500 font-bold">
+            <h3 className="text-h2 text-grey-500 font-bold wrap-anywhere">
               {announcement.subject}
             </h3>
             {isNew && (
@@ -119,9 +139,27 @@ export function AnnouncementCard({
           </Popover>
         )}
       </div>
-      <p className="text-p1 text-grey-500 line-clamp-4 w-full text-left whitespace-pre-wrap">
-        {announcement.message}
-      </p>
+      <div className="flex flex-col items-start gap-1">
+        <p
+          ref={messageRef}
+          className={cn(
+            'text-p1 text-grey-500 w-full text-left wrap-anywhere whitespace-pre-wrap',
+            !expanded && 'line-clamp-4'
+          )}
+        >
+          {announcement.message}
+        </p>
+        {isClamped && (
+          <button
+            type="button"
+            className="text-p2 cursor-pointer font-semibold text-blue-300 hover:underline"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? 'Show less' : 'Show more'}
+          </button>
+        )}
+      </div>
     </article>
   );
 }
