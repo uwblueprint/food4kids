@@ -78,7 +78,7 @@ it('locks delivery defaults and contact fields in view mode and unlocks editable
     expect(field.disabled).toBe(false);
     expect(field.readOnly).toBe(false);
   }
-  expect(builtin.readOnly).toBe(true);
+  expect(builtin.disabled).toBe(true);
 
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   for (const field of [...fields, builtin]) expect(field.disabled).toBe(true);

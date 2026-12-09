@@ -90,7 +90,6 @@ const ReminderRow = ({
             }
             disabled={!isEditing}
             padding={24}
-            className="w-[126px]"
           />
         </div>
 
