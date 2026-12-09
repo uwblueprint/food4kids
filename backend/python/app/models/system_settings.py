@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import EmailStr, field_validator
-from sqlalchemy import JSON
+from sqlalchemy import JSON, DateTime
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import Column, Field, SQLModel
 
@@ -301,6 +301,13 @@ class SystemSettings(SystemSettingsBase, BaseModel, table=True):
     __tablename__ = "system_settings"
 
     system_settings_id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # How far the route-reminder job has sent: each run covers reminder times
+    # from here up to now and then moves this forward, so a retried or repeated
+    # call never emails the same reminder twice. Internal, so not on Read.
+    reminders_sent_through: datetime.datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
 
 
 class SystemSettingsCreate(SystemSettingsBase):

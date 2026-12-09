@@ -14,6 +14,7 @@ from . import (
     report_routes,
     route_group_routes,
     route_routes,
+    scheduled_job_routes,
     system_settings_routes,
     upload_routes,
 )
@@ -45,5 +46,6 @@ def init_app(app: FastAPI) -> None:
     api.include_router(system_settings_routes.router)
     api.include_router(upload_routes.router)
     api.include_router(report_routes.router)
+    api.include_router(scheduled_job_routes.router)
 
     app.include_router(api)

@@ -133,6 +133,11 @@ class Settings(BaseSettings):
 
     # Scheduler
     scheduler_timezone: str = Field(default="America/New_York")
+    # Cloud Scheduler calls /internal/jobs/* with a Google-signed OIDC token.
+    # The audience it requests and the service account it signs as; while
+    # either is blank the job endpoints refuse every call.
+    scheduler_oidc_audience: str = Field(default="")
+    scheduler_invoker_email: str = Field(default="")
 
     # Google Maps
     google_maps_api_key: str = Field(default="")

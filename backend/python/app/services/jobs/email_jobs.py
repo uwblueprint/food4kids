@@ -7,10 +7,12 @@ Jobs use the unified EmailDispatcher to render and send emails.
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy import and_
 from sqlmodel import col, select
 
+from app.config import settings
 from app.dependencies.services import get_email_dispatcher, get_logger
 from app.models.driver import Driver
 from app.models.route import ASSIGNED_ROUTE_HAS_START_TIME_CONSTRAINT, Route
@@ -18,17 +20,21 @@ from app.models.route_group import RouteGroup
 from app.models.user import User
 from app.utilities.datetime_utils import today_local
 
-# Placeholder until there is a deployment to link at. The template still needs
-# some value for Upcoming_Route_URL, and dispatch would raise without it.
-UPCOMING_ROUTE_URL = "https://app.example.com/routes"
+if TYPE_CHECKING:
+    from uuid import UUID
+
+
+def upcoming_route_url(route_id: UUID) -> str:
+    """The driver's page for this route in the web app."""
+    return f"{settings.frontend_base_url.rstrip('/')}/driver/route/{route_id}"
 
 
 async def send_route_reminders(reminder_days: list[int]) -> None:
     """Scheduled job: email drivers about routes ``reminder_days`` days out.
 
-    The scheduler registers one instance of this job per distinct reminder time
-    (see ``refresh_daily_reminder_email_schedule``), passing the lead days
-    configured for that time. A lead day of 0 means routes driving today.
+    The reminder endpoint calls this with the lead days of every reminder that
+    came due since its last run (see ``claim_due_route_reminders``). A lead day
+    of 0 means routes driving today.
 
     Renders through the EmailDispatcher, which substitutes the template's
     Jinja2 placeholders. Sends are attempted for every driver; a failure is
@@ -121,7 +127,7 @@ async def send_route_reminders(reminder_days: list[int]) -> None:
                             ),
                             "Time_To_Replace": route.start_time.strftime("%I:%M %p"),
                             "Route_Duration_To_Replace": str(round(route.length)),
-                            "Upcoming_Route_URL": UPCOMING_ROUTE_URL,
+                            "Upcoming_Route_URL": upcoming_route_url(route.route_id),
                         },
                     )
                     sent_count += 1

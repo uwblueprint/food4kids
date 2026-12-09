@@ -2,7 +2,6 @@
 
 import re
 from datetime import date, datetime, time, timedelta
-from functools import partial
 from typing import Any, ClassVar
 
 import pytest
@@ -14,7 +13,11 @@ from app.models.route import ASSIGNED_ROUTE_HAS_START_TIME_CONSTRAINT, Route
 from app.models.route_group import RouteGroup
 from app.models.system_settings import EmailReminder, SystemSettings
 from app.models.user import User
-from app.services.jobs import email_jobs, refresh_daily_reminder_email_schedule
+from app.services.jobs import (
+    claim_due_route_reminders,
+    due_reminder_days,
+    email_jobs,
+)
 from app.utilities.datetime_utils import today_local
 
 # Every name the view-upcoming-route template expects the backend to substitute.
@@ -263,8 +266,13 @@ async def test_rendered_body_has_no_leftover_placeholders(
     """
     maker = _maker(test_db_engine)
     monkeypatch.setattr("app.models.async_session_maker_instance", maker)
+    monkeypatch.setattr(
+        email_jobs.settings, "frontend_base_url", "https://app.food4kids.test/"
+    )
 
     await _seed_driver_with_routes(maker, offsets=(1,))
+    async with maker() as session:
+        route_id = await session.scalar(text("SELECT route_id FROM routes"))
 
     await email_jobs.send_route_reminders([1])
 
@@ -279,7 +287,7 @@ async def test_rendered_body_has_no_leftover_placeholders(
     assert "Test Driver" in body
     assert (today_local() + timedelta(days=1)).strftime("%A, %B %d, %Y") in body
     assert "09:30 AM" in body
-    assert email_jobs.UPCOMING_ROUTE_URL in body
+    assert f'href="https://app.food4kids.test/driver/route/{route_id}"' in body
 
 
 @pytest.mark.asyncio
@@ -344,137 +352,81 @@ async def test_one_failure_does_not_stop_the_rest(
     assert len(captured_emails) == 1
 
 
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.scheduler = object()
-        self.removed: list[str] = []
-        self.jobs: dict[str, dict[str, Any]] = {}
+def _local(day: int, hour: int, minute: int = 0, second: int = 0) -> datetime:
+    """A December 2026 instant at the given wall-clock time on the org's clock."""
+    from app.utilities.datetime_utils import from_local_wall_clock
 
-    def list_jobs(self) -> list[dict[str, Any]]:
-        return [{"id": job_id, **info} for job_id, info in self.jobs.items()]
+    return from_local_wall_clock(datetime(2026, 12, day, hour, minute, second))
 
-    def remove_job(self, job_id: str) -> None:
-        self.removed.append(job_id)
-        self.jobs.pop(job_id, None)
 
-    def add_cron_job(
-        self,
-        func: Any,
-        job_id: str,
-        hour: int | str = "*",
-        minute: int | str = "*",
-        day_of_week: int | str = "*",
-        day: int | str = "*",
-        month: int | str = "*",
-    ) -> None:
-        self.jobs[job_id] = {
-            "func": func,
-            "hour": hour,
-            "minute": minute,
-            "day_of_week": day_of_week,
-            "day": day,
-            "month": month,
-        }
+NINE_AND_ELEVEN = [
+    EmailReminder(days_before=1, time=time(9, 0)),
+    EmailReminder(days_before=0, time=time(11, 0)),
+]
+
+
+def test_reminder_is_due_once_its_time_has_passed() -> None:
+    assert due_reminder_days(NINE_AND_ELEVEN, _local(8, 8, 30), _local(8, 9, 0, 5)) == [
+        1
+    ]
+
+
+def test_reminder_is_not_due_again_in_the_next_window() -> None:
+    assert (
+        due_reminder_days(NINE_AND_ELEVEN, _local(8, 9, 0, 5), _local(8, 9, 30)) == []
+    )
+
+
+def test_missed_windows_are_caught_up_the_same_day() -> None:
+    """After an outage from 8:00 to 11:30, both reminders still go out."""
+    assert due_reminder_days(NINE_AND_ELEVEN, _local(8, 8), _local(8, 11, 30)) == [0, 1]
+
+
+def test_yesterdays_missed_reminders_are_dropped() -> None:
+    """Down since yesterday morning: nothing from yesterday is sent a day late."""
+    assert due_reminder_days(NINE_AND_ELEVEN, _local(7, 8), _local(8, 0, 30)) == []
+
+
+def test_reminders_sharing_a_time_are_due_together() -> None:
+    reminders = [
+        EmailReminder(days_before=2, time=time(9, 0)),
+        EmailReminder(days_before=1, time=time(9, 0)),
+    ]
+    assert due_reminder_days(reminders, _local(8, 8, 30), _local(8, 9, 1)) == [1, 2]
 
 
 @pytest.mark.asyncio
-async def test_refresh_schedules_one_job_per_distinct_time(
+async def test_claim_moves_the_watermark_so_a_repeat_call_sends_nothing(
     test_db_engine: Any,
 ) -> None:
-    """Each distinct reminder time becomes its own cron job, bound to its lead days."""
+    """Cloud Scheduler retries and overlapping calls must not re-send a reminder."""
     maker = _maker(test_db_engine)
     async with maker() as session:
-        session.add(
-            SystemSettings(
-                email_reminders=[
-                    EmailReminder(days_before=1, time=time(8, 30)),
-                    EmailReminder(days_before=0, time=time(11, 0)),
-                ]
-            )
-        )
+        session.add(SystemSettings(email_reminders=NINE_AND_ELEVEN))
         await session.commit()
 
-    scheduler = _FakeScheduler()
-    # A stale reminder job from a previous configuration that must be cleared.
-    scheduler.jobs["daily_reminder_emails_0700"] = {"hour": 7, "minute": 0}
-
     async with maker() as session:
-        await refresh_daily_reminder_email_schedule(scheduler, session)
-
-    assert "daily_reminder_emails_0700" in scheduler.removed
-
-    schedule = {
-        job_id: (info["hour"], info["minute"])
-        for job_id, info in scheduler.jobs.items()
-    }
-    assert schedule == {
-        "daily_reminder_emails_0830": (8, 30),
-        "daily_reminder_emails_1100": (11, 0),
-    }
-
-    # Each job is bound to the lead days configured for its time.
-    job_0830 = scheduler.jobs["daily_reminder_emails_0830"]["func"]
-    job_1100 = scheduler.jobs["daily_reminder_emails_1100"]["func"]
-    assert isinstance(job_0830, partial)
-    assert isinstance(job_1100, partial)
-    assert job_0830.args == ([1],)
-    assert job_1100.args == ([0],)
+        assert await claim_due_route_reminders(session, _local(8, 9, 0, 5)) == [1]
+    async with maker() as session:
+        assert await claim_due_route_reminders(session, _local(8, 9, 0, 20)) == []
+        sent_through = await session.scalar(
+            text("SELECT reminders_sent_through FROM system_settings")
+        )
+        assert sent_through == _local(8, 9, 0, 20)
 
 
 @pytest.mark.asyncio
-async def test_refresh_binds_the_dispatcher_backed_job(test_db_engine: Any) -> None:
-    """The scheduled callable is send_route_reminders, not a stale rendering path."""
-    maker = _maker(test_db_engine)
-    scheduler = _FakeScheduler()
-    async with maker() as session:
-        await refresh_daily_reminder_email_schedule(scheduler, session)
-
-    job = scheduler.jobs["daily_reminder_emails_0900"]["func"]
-    assert isinstance(job, partial)
-    assert job.func is email_jobs.send_route_reminders
-
-
-@pytest.mark.asyncio
-async def test_refresh_groups_shared_time_into_one_job(
+async def test_first_claim_does_not_send_earlier_reminders_from_today(
     test_db_engine: Any,
 ) -> None:
-    """Reminders sharing a time collapse into a single job covering both lead days."""
+    """The first run after a deploy at 14:00 must not send the 9:00 and 11:00 batch."""
     maker = _maker(test_db_engine)
     async with maker() as session:
-        session.add(
-            SystemSettings(
-                email_reminders=[
-                    EmailReminder(days_before=2, time=time(9, 0)),
-                    EmailReminder(days_before=1, time=time(9, 0)),
-                ]
-            )
-        )
+        session.add(SystemSettings(email_reminders=NINE_AND_ELEVEN))
         await session.commit()
 
-    scheduler = _FakeScheduler()
     async with maker() as session:
-        await refresh_daily_reminder_email_schedule(scheduler, session)
-
-    assert list(scheduler.jobs) == ["daily_reminder_emails_0900"]
-    job = scheduler.jobs["daily_reminder_emails_0900"]["func"]
-    assert isinstance(job, partial)
-    assert job.args == ([1, 2],)
-
-
-@pytest.mark.asyncio
-async def test_refresh_falls_back_to_default_when_unset(
-    test_db_engine: Any,
-) -> None:
-    """With no settings row, the default 9 AM day-before reminder is scheduled."""
-    maker = _maker(test_db_engine)
-    scheduler = _FakeScheduler()
-    async with maker() as session:
-        await refresh_daily_reminder_email_schedule(scheduler, session)
-
-    assert list(scheduler.jobs) == ["daily_reminder_emails_0900"]
-    job = scheduler.jobs["daily_reminder_emails_0900"]["func"]
-    assert isinstance(job, partial)
-    assert job.args == ([1],)
+        assert await claim_due_route_reminders(session, _local(8, 14)) == []
 
 
 # ----------------------------------------------------------------------
