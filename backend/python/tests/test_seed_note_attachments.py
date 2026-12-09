@@ -251,8 +251,11 @@ class TestUploadFileKeyOverride:
         client = GCPStorageClient.__new__(GCPStorageClient)
         client.logger = logging.getLogger(__name__)
         # Bypassing __init__ skips ADC resolution, so supply the signing identity.
-        client._credentials = MagicMock(valid=True, token="ya29.test")
-        client._signer_email = "seed@f4k-test.iam.gserviceaccount.com"
+        client._credentials = MagicMock(
+            valid=True,
+            token="ya29.test",
+            service_account_email="seed@f4k-test.iam.gserviceaccount.com",
+        )
         bucket = MagicMock()
         bucket.blob.return_value.generate_signed_url.return_value = "https://signed"
         client.bucket = bucket

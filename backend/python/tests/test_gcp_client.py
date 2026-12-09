@@ -42,14 +42,13 @@ class TestCredentialResolution:
         )
         storage_client = mocker.patch(f"{MODULE}.storage.Client")
 
-        client = GCPStorageClient(logger, "f4k-bucket")
+        GCPStorageClient(logger, "f4k-bucket")
 
         default.assert_called_once_with(scopes=SCOPES)
         storage_client.assert_called_once_with(
             credentials=credentials, project="f4k-test"
         )
         storage_client.return_value.bucket.assert_called_once_with("f4k-bucket")
-        assert client._signer_email == "uploader@f4k-test.iam.gserviceaccount.com"
 
     def test_non_service_account_identity_raises(
         self, logger: logging.Logger, mocker: Any
@@ -88,13 +87,26 @@ class TestSignBlobKwargs:
         credentials.refresh.assert_not_called()
 
     def test_refreshes_when_expired(self, logger: logging.Logger, mocker: Any) -> None:
+        """Metadata-server credentials say "default" until refreshed, as on Cloud Run."""
         credentials = _service_account_credentials(mocker, valid=False)
+        credentials.service_account_email = "default"
+
+        def refresh(_request: Any) -> None:
+            credentials.service_account_email = (
+                "uploader@f4k-test.iam.gserviceaccount.com"
+            )
+
+        credentials.refresh.side_effect = refresh
         _patch_adc(mocker, credentials)
         client = GCPStorageClient(logger, "f4k-bucket")
 
-        client._sign_blob_kwargs()
+        kwargs = client._sign_blob_kwargs()
 
         credentials.refresh.assert_called_once()
+        assert (
+            kwargs["service_account_email"]
+            == "uploader@f4k-test.iam.gserviceaccount.com"
+        )
 
     def test_missing_token_after_refresh_raises(
         self, logger: logging.Logger, mocker: Any

@@ -1090,7 +1090,7 @@ export const deleteLocation = <ThrowOnError extends boolean = false>(
 /**
  * Get Location
  *
- * Get a single location by ID
+ * Get a single location by ID, with the address side panel's extras
  */
 export const getLocation = <ThrowOnError extends boolean = false>(
   options: Options<GetLocationData, ThrowOnError>

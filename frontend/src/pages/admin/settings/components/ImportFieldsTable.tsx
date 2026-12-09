@@ -116,9 +116,9 @@ const ImportFieldRow = ({
   const deletable = isDeletable(field);
   const builtin = Boolean(field.builtin);
   const readOnly = !isEditing;
-  // Grey, not faded: the disabled Dropdown's opacity-60 would wash it out.
+  // Keep the grey text at full opacity when the input or dropdown is disabled.
   const greyed = 'bg-grey-150 text-grey-400 disabled:opacity-100';
-  const cellDisabled = cn(readOnly && greyed);
+  const cellDisabled = cn(readOnly && [greyed, 'select-none']);
   // Hints only while editing: read-only, every control is already locked.
   const builtinHint = isEditing && builtin ? BUILTIN_COLUMN_MESSAGE : null;
   const requiredHint = isEditing && locked ? REQUIRED_COLUMN_MESSAGE : null;
@@ -134,8 +134,11 @@ const ImportFieldRow = ({
             aria-describedby={error ? errorId : undefined}
             value={field.label ?? ''}
             placeholder="Enter a field name"
-            readOnly={readOnly || builtin}
+            disabled={readOnly}
+            // Built-in names stay locked even when custom names become editable.
+            readOnly={builtin}
             className={cn(
+              readOnly && 'select-none',
               (readOnly || builtin) && greyed,
               error?.label && invalid
             )}
@@ -164,6 +167,7 @@ const ImportFieldRow = ({
               aria-label={`Data type for ${field.label || 'new column'}`}
               aria-invalid={error?.dataType || undefined}
               className={cn(
+                readOnly && 'select-none',
                 (readOnly || builtin) && greyed,
                 error?.dataType && `${invalid} data-[placeholder]:text-red`
               )}

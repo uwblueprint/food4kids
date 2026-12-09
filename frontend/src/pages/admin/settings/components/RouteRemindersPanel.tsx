@@ -148,7 +148,7 @@ export const RouteRemindersPanel = () => {
         <BlockedButton
           onClick={addReminder}
           blockedReason={isAtLimit ? ADD_REMINDER_LIMIT_MESSAGE : null}
-          className="w-fit"
+          className="w-fit self-start"
         >
           Add notification
         </BlockedButton>

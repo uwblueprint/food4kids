@@ -283,9 +283,9 @@ describe('Recent notes on the admin homepage', () => {
     });
     expect(
       within(dialog)
-        .getByRole('link', { name: 'View route' })
+        .getByRole('link', { name: 'View address' })
         .getAttribute('href')
-    ).toBe('/admin/routes/route-1');
+    ).toBe('/admin/routes/route-1?location=location-1');
     expect(within(detail).getByText(/Ring the bell on arrival/)).toBeDefined();
     expect(
       within(detail)
@@ -482,7 +482,7 @@ describe('Recent notes on the admin homepage', () => {
     ).toBeDefined();
   });
 
-  it('disables View route for a location without a route', async () => {
+  it('sends View address to the Addresses tab for a location without a route', async () => {
     axiosClient.defaults.adapter = async (config) => ({
       data: feed([{ ...note, route_id: null }]),
       status: 200,
@@ -498,9 +498,9 @@ describe('Recent notes on the admin homepage', () => {
     );
     expect(
       within(dialog)
-        .getByRole('button', { name: 'View route' })
-        .matches(':disabled')
-    ).toBe(true);
+        .getByRole('link', { name: 'View address' })
+        .getAttribute('href')
+    ).toBe('/admin/routes?location=location-1&tab=addresses');
   });
 
   it('marks unread notes as read with retry and preserves detail when unread sorting moves the note off-page', async () => {
@@ -545,7 +545,7 @@ describe('Recent notes on the admin homepage', () => {
     const dialog = await screen.findByRole('dialog');
     expect(
       within(dialog)
-        .getByRole('button', { name: 'View route' })
+        .getByRole('button', { name: 'View address' })
         .matches(':disabled')
     ).toBe(true);
     expect(
@@ -612,7 +612,7 @@ describe('Recent notes on the admin homepage', () => {
         .matches(':disabled')
     ).toBe(true);
     expect(
-      within(dialog).getByRole('link', { name: 'View route' })
+      within(dialog).getByRole('link', { name: 'View address' })
     ).toBeDefined();
   });
   it('does not reuse another admin’s read-state cache or placeholder rows', async () => {
