@@ -13,6 +13,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@/common/components';
+import { formatPhone } from '@/common/utils';
 
 const DAYS = ['M', 'Tu', 'W', 'Th', 'F'];
 
@@ -91,7 +92,10 @@ export function EditDriverModal({
           </Field>
           <Field>
             <FieldLabel>Phone Number</FieldLabel>
-            <Input name="phone" defaultValue={driver.phone ?? ''} />
+            <Input
+              name="phone"
+              defaultValue={driver.phone ? formatPhone(driver.phone) : ''}
+            />
           </Field>
           <Field>
             <FieldLabel>Address</FieldLabel>
