@@ -18,8 +18,10 @@ class EmailTemplateConfig(TypedDict):
 # merges them into the render context, so every email gets the org's current
 # contact details without each sender having to remember them. They are listed
 # here so the template/config drift tests know these names are legitimate.
+# Asset_Base_URL is the exception: it comes from FRONTEND_BASE_URL, not settings.
 FOOTER_CONTEXT_KEYS: frozenset[str] = frozenset(
     {
+        "Asset_Base_URL",
         "Org_Website",
         "Org_Address",
         "Org_Facebook_URL",

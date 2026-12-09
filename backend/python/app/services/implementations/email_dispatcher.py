@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlmodel import select
 
+from app.config import settings as app_settings
 from app.constants.email_config import (
     EMAIL_TEMPLATES,
     FOOTER_CONTEXT_KEYS,
@@ -167,7 +168,11 @@ class EmailDispatcher:
         footer = (
             org_contact if org_contact is not None else await self.org_contact_context()
         )
-        render_context = {**context, **footer}
+        render_context = {
+            **context,
+            **footer,
+            "Asset_Base_URL": app_settings.frontend_base_url.rstrip("/"),
+        }
 
         # Render template with context
         try:

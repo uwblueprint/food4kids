@@ -89,7 +89,9 @@ export default function F4KEmailLayout({
               </Section>
             </Section>
 
-            {/* Footer */}
+            {/* Footer. Image srcs must be absolute — an email has no origin
+                for a relative path — so they point at frontend/public/email/
+                as deployed, via Asset_Base_URL. */}
             <Section className="mt-[32px] text-center">
               {/* Social Media Icons Row.
 
@@ -106,7 +108,7 @@ export default function F4KEmailLayout({
                 {"{% if Org_Facebook_URL %}"}
                 <Link href="{{ Org_Facebook_URL }}" className="inline-block mx-[11px]">
                   <Img
-                    src="/static/facebook.png"
+                    src="{{ Asset_Base_URL }}/email/facebook.png"
                     width="30"
                     height="30"
                     alt="Facebook"
@@ -119,7 +121,7 @@ export default function F4KEmailLayout({
                   className="inline-block mx-[11px]"
                 >
                   <Img
-                    src="/static/instagram.png"
+                    src="{{ Asset_Base_URL }}/email/instagram.png"
                     width="30"
                     height="30"
                     alt="Instagram"
@@ -129,7 +131,7 @@ export default function F4KEmailLayout({
                 {"{% if Org_Twitter_URL %}"}
                 <Link href="{{ Org_Twitter_URL }}" className="inline-block mx-[11px]">
                   <Img
-                    src="/static/x-logo.png"
+                    src="{{ Asset_Base_URL }}/email/x-logo.png"
                     width="30"
                     height="30"
                     alt="X"
@@ -153,7 +155,7 @@ export default function F4KEmailLayout({
               {/* Small Footer Logo */}
               <Section className="mt-[24px]">
                 <Img
-                  src="/static/f4k_full_logo_clear_bg.png"
+                  src="{{ Asset_Base_URL }}/email/f4k_full_logo_clear_bg.png"
                   alt="Food4Kids Waterloo Region"
                   width="125"
                   className="mx-auto"

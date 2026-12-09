@@ -240,7 +240,7 @@ def test_footer_omits_links_the_org_has_not_configured(email_type: str) -> None:
     # for every asset in <head>, and those are not conditional. A preload for
     # an image the body never shows is wasted bytes, not a broken link.
     for asset in ("facebook.png", "instagram.png", "x-logo.png"):
-        assert f'src="/static/{asset}"' not in rendered, (
+        assert f'src="/email/{asset}"' not in rendered, (
             f"{email_type}: {asset} icon rendered despite no configured URL"
         )
 
@@ -331,7 +331,11 @@ async def test_dispatch_reuses_a_prefetched_footer(mocker: object) -> None:
         "org_contact_context",
         new_callable=mocker.AsyncMock,  # type: ignore[attr-defined]
     )
-    prefetched = dict.fromkeys(FOOTER_CONTEXT_KEYS, "x")
+    prefetched = dict.fromkeys(FOOTER_CONTEXT_KEYS - {"Asset_Base_URL"}, "x")
+    mocker.patch(  # type: ignore[attr-defined]
+        "app.services.implementations.email_dispatcher.app_settings.frontend_base_url",
+        "https://app.food4kids.test/",
+    )
     context = dict.fromkeys(
         EMAIL_TEMPLATES["view-upcoming-route"]["required_context"], "v"
     )
@@ -349,3 +353,5 @@ async def test_dispatch_reuses_a_prefetched_footer(mocker: object) -> None:
     render = dispatcher.template_renderer.render
     for call in render.call_args_list:  # type: ignore[attr-defined]
         assert prefetched.items() <= call.args[1].items()
+        # Image srcs need an absolute base; an email has no origin of its own.
+        assert call.args[1]["Asset_Base_URL"] == "https://app.food4kids.test"
