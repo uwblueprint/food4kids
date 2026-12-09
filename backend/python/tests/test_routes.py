@@ -140,7 +140,7 @@ class TestDriverRoutes:
             "app.services.implementations.email_dispatcher.EmailDispatcher.dispatch",
             new_callable=AsyncMock,
             return_value=None,
-        ):
+        ) as mock_dispatch:
             driver_register_data = {
                 "first_name": sample_driver_data["first_name"],
                 "last_name": sample_driver_data["last_name"],
@@ -163,6 +163,15 @@ class TestDriverRoutes:
             assert data["email"] == "newdriver@example.com"
             assert data["auth_id"] is None
             assert "driver_id" in data
+
+            # Inviting the same email again is a 409, not a 500, and sends nothing.
+            duplicate = await async_client.post(
+                "/drivers/initialize",
+                json=driver_register_data,
+                headers={"Authorization": "Bearer test-token"},
+            )
+            assert duplicate.status_code == 409
+            assert mock_dispatch.await_count == 1
 
     @pytest.mark.asyncio
     async def test_get_drivers_with_data(

@@ -3,6 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies.auth import (
@@ -94,27 +95,35 @@ async def initialize_driver(
     NOTE: This does not create a firebase user, ie the User is in a hanging state
     We need to do this so that we can implement our invite only system
     """
-    async with session.begin_nested():
-        # Create user first
-        user_data = register_request.model_dump(
-            include=set(UserBase.model_fields.keys())
-        )
-        user_base = UserBase(**user_data)
-        user = await user_service.create_user(session, user_base)
+    try:
+        async with session.begin_nested():
+            # Create user first
+            user_data = register_request.model_dump(
+                include=set(UserBase.model_fields.keys())
+            )
+            user_base = UserBase(**user_data)
+            user = await user_service.create_user(session, user_base)
 
-        # Create driver after
-        driver_data = register_request.model_dump(
-            include=set(DriverCreate.model_fields.keys())
-        )
-        driver_data["user_id"] = user.user_id
-        driver = DriverCreate(**driver_data)
-        created_driver = await driver_service.create_driver(session, driver)
+            # Create driver after
+            driver_data = register_request.model_dump(
+                include=set(DriverCreate.model_fields.keys())
+            )
+            driver_data["user_id"] = user.user_id
+            driver = DriverCreate(**driver_data)
+            created_driver = await driver_service.create_driver(session, driver)
 
-        # Create User Invite Record
-        user_invite_create = UserInviteCreate(user_id=user.user_id)
-        user_invite = await user_invite_service.create_user_invite(
-            session, user_invite_create
-        )
+            # Create User Invite Record
+            user_invite_create = UserInviteCreate(user_id=user.user_id)
+            user_invite = await user_invite_service.create_user_invite(
+                session, user_invite_create
+            )
+    except IntegrityError as e:
+        if "ix_users_email" not in str(e.orig):
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        ) from e
 
     await session.commit()
     await session.refresh(created_driver)
