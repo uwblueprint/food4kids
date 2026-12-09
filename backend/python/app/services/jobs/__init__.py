@@ -1,119 +1,71 @@
-"""Scheduled jobs - follows same pattern as routers"""
+"""Scheduled jobs.
+
+Cloud Scheduler triggers each job over HTTP (``app/routers/scheduled_job_routes.py``)
+so every run is a real request: Cloud Run starts an instance for it and keeps CPU
+allocated until it answers, neither of which an in-process scheduler can count on
+when the service scales to zero between requests.
+"""
 
 from __future__ import annotations
 
-from collections import defaultdict
-from datetime import time
-from functools import partial
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import datetime, time, timedelta
+from typing import TYPE_CHECKING
 
 from sqlmodel import select
 
 from app.models.system_settings import EmailReminder, SystemSettings
+from app.utilities.datetime_utils import app_timezone
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Iterable
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-
-class DailyReminderScheduler(Protocol):
-    scheduler: object | None
-
-    def remove_job(self, job_id: str) -> None:
-        pass
-
-    def add_cron_job(
-        self,
-        func: Callable[..., Any],
-        job_id: str,
-        hour: int | str = "*",
-        minute: int | str = "*",
-        day_of_week: int | str = "*",
-        day: int | str = "*",
-        month: int | str = "*",
-    ) -> None:
-        pass
-
-    def list_jobs(self) -> list[dict[str, Any]]: ...
-
-
 DEFAULT_EMAIL_REMINDERS = [EmailReminder(days_before=1, time=time(9, 0))]
-DAILY_REMINDER_JOB_PREFIX = "daily_reminder_emails"
+
+# How often Cloud Scheduler calls the reminder endpoint. The very first run has
+# no watermark yet, so it looks back this far instead of sending every reminder
+# time already passed today.
+REMINDER_CHECK_INTERVAL = timedelta(minutes=30)
 
 
-def _reminder_job_id(reminder_time: time) -> str:
-    """Stable per-time job id, e.g. ``daily_reminder_emails_0900``."""
-    return f"{DAILY_REMINDER_JOB_PREFIX}_{reminder_time.hour:02d}{reminder_time.minute:02d}"
+def due_reminder_days(
+    reminders: Iterable[EmailReminder], since: datetime, now: datetime
+) -> list[int]:
+    """Lead days of the reminders whose time today falls in ``[since, now)``.
 
-
-def _schedule_daily_reminder_emails(
-    scheduler_service: DailyReminderScheduler, reminders: list[EmailReminder]
-) -> None:
-    """Register one cron job per distinct reminder time.
-
-    Each reminder carries its own time, so reminders are grouped by time and a
-    single cron job is registered per time with the lead days that share it. Any
-    previously-registered reminder jobs are removed first so stale times stop
-    firing after the settings change.
+    Only today's times count: after an outage spanning midnight, yesterday's
+    missed reminders are dropped rather than sent a day late.
     """
-    from .email_jobs import send_route_reminders
-
-    for job in scheduler_service.list_jobs():
-        if str(job["id"]).startswith(DAILY_REMINDER_JOB_PREFIX):
-            scheduler_service.remove_job(str(job["id"]))
-
-    days_by_time: dict[time, list[int]] = defaultdict(list)
-    for reminder in reminders:
-        days_by_time[reminder.time].append(reminder.days_before)
-
-    for reminder_time, days_before in sorted(days_by_time.items()):
-        scheduler_service.add_cron_job(
-            partial(send_route_reminders, sorted(set(days_before))),
-            job_id=_reminder_job_id(reminder_time),
-            hour=reminder_time.hour,
-            minute=reminder_time.minute,
-        )
+    zone = app_timezone()
+    today = now.astimezone(zone).date()
+    start = max(since, datetime.combine(today, time(0), tzinfo=zone))
+    return sorted(
+        {
+            reminder.days_before
+            for reminder in reminders
+            if start <= datetime.combine(today, reminder.time, tzinfo=zone) < now
+        }
+    )
 
 
-async def refresh_daily_reminder_email_schedule(
-    scheduler_service: DailyReminderScheduler, session: AsyncSession
-) -> None:
-    """Reschedule the reminder jobs from the persisted system settings."""
-    if getattr(scheduler_service, "scheduler", None) is None:
-        return
+async def claim_due_route_reminders(session: AsyncSession, now: datetime) -> list[int]:
+    """Move the reminder watermark up to ``now`` and return the lead days now due.
 
-    result = await session.execute(select(SystemSettings).limit(1))
+    The settings row stays locked until the commit, so overlapping calls can't
+    claim the same window. The claim commits before any email goes out: a run
+    that fails mid-send drops the rest of its window instead of re-emailing,
+    on Cloud Scheduler's retry, the drivers it already reached.
+    """
+    result = await session.execute(select(SystemSettings).limit(1).with_for_update())
     system_settings = result.scalars().first()
-    reminders = (
-        system_settings.email_reminders
-        if system_settings is not None and system_settings.email_reminders
-        else DEFAULT_EMAIL_REMINDERS
+    if system_settings is None:
+        return []
+
+    since = system_settings.reminders_sent_through or now - REMINDER_CHECK_INTERVAL
+    due = due_reminder_days(
+        system_settings.email_reminders or DEFAULT_EMAIL_REMINDERS, since, now
     )
-    _schedule_daily_reminder_emails(scheduler_service, reminders)
-
-
-async def init_jobs(
-    scheduler_service: DailyReminderScheduler, session: AsyncSession
-) -> None:
-    """Initialize all scheduled jobs - add new jobs here
-
-    This function follows the same pattern as app.routers.init_app().
-    To add a new scheduled job:
-    1. Create a new file in this directory (e.g., email_jobs.py)
-    2. Define your job function
-    3. Import and register it here
-    """
-    from .route_freeze_jobs import process_daily_driver_history
-
-    # Driver history mark daily routes as complete
-    scheduler_service.add_cron_job(
-        process_daily_driver_history,
-        job_id="daily_driver_history",
-        hour=23,
-        minute=59,
-    )
-
-    # Route reminders are scheduled entirely from the persisted email_reminders
-    # setting -- one cron job per configured time, each bound to its lead days.
-    await refresh_daily_reminder_email_schedule(scheduler_service, session)
+    system_settings.reminders_sent_through = now
+    await session.commit()
+    return due

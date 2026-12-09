@@ -7,8 +7,11 @@ from uuid import UUID
 import firebase_admin.auth
 from fastapi import Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google.oauth2 import id_token as google_id_token
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.models import get_session
@@ -42,6 +45,7 @@ auth_service = AuthService(
 
 # Security scheme
 security = HTTPBearer()
+_google_auth_request = GoogleAuthRequest()
 
 
 class DriverAccess(StrEnum):
@@ -103,6 +107,45 @@ def _verified_token(access_token: str) -> dict[str, Any]:
             detail="Email address is not verified.",
         )
     return decoded_token
+
+
+async def require_cloud_scheduler(
+    access_token: str = Depends(get_access_token),
+) -> None:
+    """Admit only the configured Cloud Scheduler service account.
+
+    The service is publicly invokable (the app calls it from browsers), so the
+    job endpoints check the Google-signed OIDC token themselves. There is
+    deliberately no bypass keyed on APP_ENV.
+    """
+    audience = settings.scheduler_oidc_audience
+    invoker = settings.scheduler_invoker_email
+    if not audience or not invoker:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Scheduled jobs are not configured",
+        )
+
+    try:
+        # Blocking: fetches Google's signing certs over HTTP.
+        claims: dict[str, Any] = await run_in_threadpool(
+            google_id_token.verify_oauth2_token,
+            access_token,
+            _google_auth_request,
+            audience,
+        )
+    except Exception as e:
+        logger.warning("Scheduler token rejected: %s: %s", type(e).__name__, e)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        ) from e
+
+    if claims.get("email") != invoker or not claims.get("email_verified"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not allowed to run scheduled jobs",
+        )
 
 
 def _path_uuid(request: Request, param_name: str) -> UUID:

@@ -39,7 +39,6 @@ from app.services.implementations.password_reset_token_service import (
 )
 from app.services.implementations.route_group_service import RouteGroupService
 from app.services.implementations.routing_spend_service import RoutingSpendService
-from app.services.implementations.scheduler_service import SchedulerService
 from app.services.implementations.system_settings_service import SystemSettingsService
 from app.services.implementations.user_invite_service import UserInviteService
 from app.services.implementations.user_service import UserService
@@ -184,13 +183,6 @@ def get_routing_algorithm(
     return CascadingRoutingAlgorithm(
         spend, [fleet_routing_tier(), single_vehicle_tier(), cluster_sweep_tier()]
     )
-
-
-@lru_cache
-def get_scheduler_service() -> SchedulerService:
-    """Get scheduler service instance"""
-    logger = get_logger()
-    return SchedulerService(logger)
 
 
 @lru_cache

@@ -10,16 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
 import app.models as models
-from app.dependencies.services import (
-    get_scheduler_service,
-    get_system_settings_service,
-)
+from app.dependencies.services import get_system_settings_service
 from app.services.implementations.route_generation_worker import (
     recover_route_generation_jobs,
     start_route_generation_worker,
     stop_route_generation_worker,
 )
-from app.services.jobs import init_jobs
 
 from .config import Environment, settings
 from .middleware import UnhandledExceptionMiddleware, log_request_validation_error
@@ -161,9 +157,6 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     initialize_firebase()
     init_models()
 
-    # Initialize scheduler
-    scheduler_service = get_scheduler_service()
-    scheduler_service.start()
     if models.async_session_maker_instance is None:
         raise RuntimeError("Database not initialized. Call init_app() first.")
     async with models.async_session_maker_instance() as session:
@@ -172,16 +165,13 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # of truth and callers don't need a None-fallback.
         await get_system_settings_service().ensure_settings(session)
         await session.commit()
-        await init_jobs(scheduler_service, session)
 
         start_route_generation_worker()
         await recover_route_generation_jobs(session)
 
     yield
 
-    # Cleanup: stop background work before tearing down the scheduler.
     await stop_route_generation_worker()
-    scheduler_service.stop()
 
 
 def _use_route_name_as_operation_id(route: APIRoute) -> str:
