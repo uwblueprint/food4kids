@@ -160,13 +160,15 @@ const AdminSettingsPageContent = () => {
             Contact Information
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="delivery-defaults">
+        {/* Radix makes panels focusable, so clicking a disabled field focuses
+            the panel and Chrome draws a caret in the field. */}
+        <TabsContent value="delivery-defaults" tabIndex={undefined}>
           <DeliveryDefaultsPanel />
         </TabsContent>
-        <TabsContent value="route-reminders">
+        <TabsContent value="route-reminders" tabIndex={undefined}>
           <RouteRemindersPanel />
         </TabsContent>
-        <TabsContent value="contact-information">
+        <TabsContent value="contact-information" tabIndex={undefined}>
           <ContactInformationPanel />
         </TabsContent>
       </Tabs>

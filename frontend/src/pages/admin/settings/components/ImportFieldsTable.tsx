@@ -134,9 +134,8 @@ const ImportFieldRow = ({
             aria-describedby={error ? errorId : undefined}
             value={field.label ?? ''}
             placeholder="Enter a field name"
-            disabled={readOnly}
             // Built-in names stay locked even when custom names become editable.
-            readOnly={builtin}
+            disabled={readOnly || builtin}
             className={cn(
               readOnly && 'select-none',
               (readOnly || builtin) && greyed,
